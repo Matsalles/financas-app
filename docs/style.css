@@ -1,0 +1,16 @@
+:root { font-family: system-ui, sans-serif; --verde:#1a7f37; --vermelho:#cf222e; }
+body { margin: 0 auto; max-width: 960px; padding: 1rem; }
+header { display: flex; gap: .5rem; align-items: center; }
+header h1 { flex: 1; margin: 0; }
+#resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: 1rem 0; }
+#resumo div { border: 1px solid #ddd; border-radius: 8px; padding: .75rem; display: grid; }
+#resumo span { font-size: .85rem; color: #666; }
+#novo { display: flex; flex-wrap: wrap; gap: .4rem; }
+#novo input, #novo select { padding: .4rem; }
+table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+th, td { text-align: left; padding: .4rem; border-bottom: 1px solid #eee; }
+.num { text-align: right; }
+tr.receita .num { color: var(--verde); }
+tr.despesa .num { color: var(--vermelho); }
+dialog label { display: grid; margin: .5rem 0; }
+.hint { font-size: .8rem; color: #666; }

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Finanças</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Finanças</h1>
+    <input type="month" id="mes">
+    <button id="btnConfig" title="Configurações">⚙</button>
+  </header>
+
+  <dialog id="config">
+    <form method="dialog">
+      <h2>Conexão</h2>
+      <label>URL do Web App<input id="cfgUrl" type="url" required></label>
+      <label>Token<input id="cfgToken" type="password" required></label>
+      <p class="hint">Salvo só neste navegador (localStorage). Nunca coloque no código.</p>
+      <button value="ok">Salvar</button>
+    </form>
+  </dialog>
+
+  <main>
+    <section id="resumo">
+      <div><span>Receitas</span><strong id="totReceita">–</strong></div>
+      <div><span>Despesas</span><strong id="totDespesa">–</strong></div>
+      <div><span>Saldo</span><strong id="totSaldo">–</strong></div>
+    </section>
+
+    <form id="novo">
+      <input name="data" type="date" required>
+      <input name="descricao" placeholder="Descrição" required>
+      <input name="categoria" placeholder="Categoria" list="cats">
+      <datalist id="cats"></datalist>
+      <select name="tipo"><option>despesa</option><option>receita</option></select>
+      <input name="valor" type="number" step="0.01" min="0" placeholder="Valor" required>
+      <input name="conta" placeholder="Conta">
+      <button>Adicionar</button>
+    </form>
+
+    <p id="status" role="status"></p>
+    <table>
+      <thead><tr><th>Data</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th class="num">Valor</th><th></th></tr></thead>
+      <tbody id="lista"></tbody>
+    </table>
+  </main>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
