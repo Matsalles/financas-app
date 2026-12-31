@@ -56,8 +56,12 @@ function criarAba() {
   };
 }
 
-function criarServicosGoogle(token) {
-  const abas = new Map();
+function criarServicosGoogle(token, abasIniciais) {
+  const abas = new Map(Object.entries(abasIniciais).map(([nome, linhas]) => {
+    const aba = criarAba();
+    linhas.forEach(linha => aba.appendRow(linha));
+    return [nome, aba];
+  }));
   let travado = false;
   const planilha = {
     getSheetByName: nome => abas.get(nome) ?? null,
@@ -84,11 +88,13 @@ function criarServicosGoogle(token) {
 }
 
 /**
- * Cria uma API com planilha vazia e devolve uma função que envia o corpo por doPost
+ * Cria uma API com planilha simulada e devolve uma função que envia o corpo por doPost
  * e devolve a resposta já lida. `token` é o API_TOKEN configurado no script.
+ * `abas` é o conteúdo inicial, como { NomeDaAba: [cabeçalhos, ...linhas] }; sem ele, a planilha
+ * começa vazia. Use só para dados que a API não gravaria, como os digitados direto na planilha.
  */
-function criarApi({ token }) {
-  const servicos = criarServicosGoogle(token);
+function criarApi({ token, abas = {} }) {
+  const servicos = criarServicosGoogle(token, abas);
   const { doPost } = vm.compileFunction(`${CODIGO}\nreturn { doPost };`, Object.keys(servicos), {
     filename: ARQUIVO,
   })(...Object.values(servicos));

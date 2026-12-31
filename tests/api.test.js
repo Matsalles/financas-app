@@ -29,6 +29,8 @@ const adicionar = item => chamarOk('add', { item });
 const editar = item => chamarOk('update', { item });
 const listar = mes => chamarOk('list', { mes });
 
+const resumir = mes => chamarOk('summary', { mes });
+
 const descricoes = lancamentos => lancamentos.map(l => l.descricao);
 
 describe('token', () => {
@@ -148,6 +150,61 @@ describe('excluir', () => {
     adicionar(mercado);
     assert.deepEqual(chamar('delete', { id: 'nao-existe' }), { ok: false, error: 'id não encontrado' });
     assert.deepEqual(descricoes(listar()), ['Mercado']);
+  });
+});
+
+describe('resumo do mês', () => {
+  test('soma Receitas e Despesas do mês e calcula o Resultado do mês', () => {
+    adicionar({ ...salario, data: '2026-03-05' });
+    adicionar(mercado);
+    adicionar({ ...mercado, valor: 49.5 });
+    adicionar(salario);
+    adicionar({ ...mercado, data: '2025-03-10' });
+    assert.deepEqual(resumir('2026-03'), { receitas: 5000, despesas: 200, resultado: 4800 });
+  });
+
+  test('mês sem lançamentos tem tudo zerado', () => {
+    adicionar(mercado);
+    assert.deepEqual(resumir('2026-05'), { receitas: 0, despesas: 0, resultado: 0 });
+  });
+
+  test('Resultado do mês fica negativo quando as Despesas passam das Receitas', () => {
+    adicionar(mercado);
+    assert.deepEqual(resumir('2026-03'), { receitas: 0, despesas: 150.5, resultado: -150.5 });
+  });
+
+  test('centavos não acumulam erro de arredondamento', () => {
+    adicionar({ ...mercado, valor: 0.1 });
+    adicionar({ ...mercado, valor: 0.2 });
+    assert.deepEqual(resumir('2026-03'), { receitas: 0, despesas: 0.3, resultado: -0.3 });
+  });
+
+  test('acompanha edição e exclusão de lançamentos', () => {
+    const { id } = adicionar(mercado);
+    editar({ ...mercado, id, valor: 80 });
+    assert.equal(resumir('2026-03').despesas, 80);
+    chamarOk('delete', { id });
+    assert.equal(resumir('2026-03').despesas, 0);
+  });
+
+  test('mês ausente ou fora do formato é recusado', () => {
+    for (const mes of [undefined, '', '2026-13', '03/2026']) {
+      assert.deepEqual(chamar('summary', { mes }), { ok: false, error: 'mês inválido (AAAA-MM)' });
+    }
+  });
+
+  test('valor inválido digitado na planilha é apontado, em vez de somar errado', () => {
+    const api = criarApi({
+      token: TOKEN,
+      abas: {
+        Lancamentos: [
+          ['id', 'data', 'descricao', 'categoria', 'tipo', 'valor', 'conta', 'criadoEm'],
+          ['1', '2026-03-31', 'Mercado', 'Alimentação', 'despesa', 'R$ 150', 'Banco', ''],
+        ],
+      },
+    });
+    assert.deepEqual(api({ token: TOKEN, action: 'summary', mes: '2026-03' }),
+      { ok: false, error: 'lançamento "Mercado" (2026-03-31): valor inválido' });
   });
 });
 

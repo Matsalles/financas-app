@@ -20,18 +20,25 @@ const status = msg => ($('#status').textContent = msg || '');
 
 async function carregar() {
   status('Carregando…');
-  try {
-    const itens = await api('list', { mes: $('#mes').value });
-    itens.sort((a, b) => b.data.localeCompare(a.data));
-    render(itens);
-    status('');
-  } catch (e) { status(e.message); }
+  const mes = ($('#mes').value ||= mesAtual()); // o campo pode ser limpo; o resumo exige um mês
+  const [lista, resumo] = await Promise.allSettled([api('list', { mes }), api('summary', { mes })]);
+  if (mes !== $('#mes').value) return; // trocou de mês enquanto carregava
+  if (lista.status === 'fulfilled') {
+    renderLista(lista.value.sort((a, b) => b.data.localeCompare(a.data)));
+  }
+  renderResumo(resumo.value);
+  status((lista.reason ?? resumo.reason)?.message);
 }
 
-function render(itens) {
-  let rec = 0, desp = 0;
+/** Sem resumo (a chamada falhou), mostra "–" em vez de totais desatualizados. */
+function renderResumo(resumo) {
+  $('#totReceita').textContent = resumo ? brl(resumo.receitas) : '–';
+  $('#totDespesa').textContent = resumo ? brl(resumo.despesas) : '–';
+  $('#totResultado').textContent = resumo ? brl(resumo.resultado) : '–';
+}
+
+function renderLista(itens) {
   $('#lista').replaceChildren(...itens.map(it => {
-    it.tipo === 'receita' ? (rec += +it.valor) : (desp += +it.valor);
     const tr = document.createElement('tr');
     tr.className = it.tipo;
     for (const v of [it.data, it.descricao, it.categoria, it.conta, brl(it.valor)]) {
@@ -44,9 +51,6 @@ function render(itens) {
     const td = document.createElement('td'); td.append(del); tr.append(td);
     return tr;
   }));
-  $('#totReceita').textContent = brl(rec);
-  $('#totDespesa').textContent = brl(desp);
-  $('#totSaldo').textContent = brl(rec - desp);
 }
 
 async function carregarCategorias() {
@@ -77,8 +81,9 @@ $('#config').addEventListener('close', () => {
 });
 $('#mes').onchange = carregar;
 
+function mesAtual() { return new Date().toISOString().slice(0, 7); }
 function setHoje() { $('#novo [name=data]').value = new Date().toISOString().slice(0, 10); }
-$('#mes').value = new Date().toISOString().slice(0, 7);
+$('#mes').value = mesAtual();
 setHoje();
 carregar();
 carregarCategorias();
