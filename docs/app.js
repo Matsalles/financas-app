@@ -20,8 +20,9 @@ const status = msg => ($('#status').textContent = msg || '');
 
 async function carregar() {
   status('Carregando…');
-  const mes = $('#mes').value;
+  const mes = ($('#mes').value ||= mesAtual()); // o campo pode ser limpo; o resumo exige um mês
   const [lista, resumo] = await Promise.allSettled([api('list', { mes }), api('summary', { mes })]);
+  if (mes !== $('#mes').value) return; // trocou de mês enquanto carregava
   if (lista.status === 'fulfilled') {
     renderLista(lista.value.sort((a, b) => b.data.localeCompare(a.data)));
   }
@@ -80,8 +81,9 @@ $('#config').addEventListener('close', () => {
 });
 $('#mes').onchange = carregar;
 
+function mesAtual() { return new Date().toISOString().slice(0, 7); }
 function setHoje() { $('#novo [name=data]').value = new Date().toISOString().slice(0, 10); }
-$('#mes').value = new Date().toISOString().slice(0, 7);
+$('#mes').value = mesAtual();
 setHoje();
 carregar();
 carregarCategorias();

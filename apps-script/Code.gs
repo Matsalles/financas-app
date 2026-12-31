@@ -52,7 +52,7 @@ function summary_(mes) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes || '')) throw 'mês inválido (AAAA-MM)';
   const centavos = { receita: 0, despesa: 0 };
   listTx_(mes).forEach(tx => {
-    // A planilha pode ser editada à mão: melhor apontar o erro do que somar errado.
+    // A planilha pode ser editada à mão: aponta o lançamento com tipo ou valor inválido.
     try { validate_(tx); } catch (err) { throw `lançamento "${tx.descricao}" (${tx.data}): ${err}`; }
     centavos[tx.tipo] += Math.round(tx.valor * 100);
   });
