@@ -128,6 +128,21 @@ describe('editar', () => {
     assert.equal(lancamento.valor, 99);
   });
 
+  test('permite trocar tipo e categoria e limpar campo opcional', () => {
+    const { id } = adicionar(mercado);
+    editar({ ...mercado, id, tipo: 'receita', categoria: 'Reembolso', conta: '' });
+    const [lancamento] = listar();
+    assert.equal(lancamento.tipo, 'receita');
+    assert.equal(lancamento.categoria, 'Reembolso');
+    assert.equal(lancamento.conta, '');
+  });
+
+  test('recusa id vazio e não altera nada', () => {
+    assert.deepEqual(chamar('update', { item: { ...mercado, id: '' } }),
+      { ok: false, error: 'id não encontrado' });
+    assert.deepEqual(listar(), []);
+  });
+
   test('recusa dado inválido ou id inexistente e não altera nada', () => {
     const criado = adicionar(mercado);
     assert.deepEqual(chamar('update', { item: { ...criado, valor: 'abc' } }),
@@ -150,6 +165,10 @@ describe('excluir', () => {
     adicionar(mercado);
     assert.deepEqual(chamar('delete', { id: 'nao-existe' }), { ok: false, error: 'id não encontrado' });
     assert.deepEqual(descricoes(listar()), ['Mercado']);
+  });
+
+  test('recusa id vazio', () => {
+    assert.deepEqual(chamar('delete', { id: '' }), { ok: false, error: 'id não encontrado' });
   });
 });
 
