@@ -104,8 +104,9 @@ function abrirEdicao(it) {
   idEmEdicao = it.id;
   const { tipo, categoriaId } = formEditar.elements;
   tipo.onchange = () => preencherCategorias(categoriaId, tipo.value, it);
+  categoriaId.value = ''; // não herda a escolha da edição anterior
   preencherCategorias(categoriaId, it.tipo, it);
-  for (const campo of formEditar.querySelectorAll('[name]')) campo.value = it[campo.name];
+  for (const campo of formEditar.querySelectorAll('[name]:not([name=categoriaId])')) campo.value = it[campo.name];
   $('#erroEditar').textContent = '';
   $('#editar').showModal();
 }
@@ -138,12 +139,14 @@ const formNovo = $('#novo');
  */
 function preencherCategorias(select, tipo, lancamento) {
   const opcoes = categorias.filter(c => c.id && c.tipo === tipo && !c.arquivada);
-  if (lancamento?.categoriaId && lancamento.tipo === tipo && !opcoes.some(c => c.id === lancamento.categoriaId)) {
-    opcoes.push({ id: lancamento.categoriaId, nome: lancamento.categoria });
-  }
-  const escolhida = select.value;
+  const oferecida = id => opcoes.some(c => c.id === id);
+  const atual = lancamento?.categoriaId;
+  // A planilha pode ter sido editada à mão: o tipo que vale é o da categoria, não o do lançamento.
+  const tipoAtual = categorias.find(c => c.id === atual)?.tipo ?? lancamento?.tipo;
+  if (atual && tipoAtual === tipo && !oferecida(atual)) opcoes.push({ id: atual, nome: lancamento.categoria });
+  const escolhida = oferecida(select.value) ? select.value : atual;
   select.replaceChildren(new Option('Sem categoria', ''), ...opcoes.map(c => new Option(c.nome, c.id)));
-  select.value = opcoes.some(c => c.id === escolhida) ? escolhida : '';
+  select.value = oferecida(escolhida) ? escolhida : '';
 }
 
 const atualizarNovo = () => preencherCategorias(formNovo.elements.categoriaId, formNovo.elements.tipo.value);
@@ -176,9 +179,9 @@ function linhaCategoria(cat) {
   const nome = document.createElement('span');
   nome.textContent = cat.arquivada ? `${cat.nome} (${cat.tipo || 'sem tipo'})` : cat.nome;
   const renomear = botao('Renomear', `Renomear ${cat.nome}`, () => li.replaceChildren(formRenomear(cat, li)));
-  const arquivar = cat.arquivada
-    ? botao('Reativar', `Reativar ${cat.nome}`, () => alterarCategoria('updateCategory', { id: cat.id, arquivada: false }))
-    : botao('Arquivar', `Arquivar ${cat.nome}`, () => alterarCategoria('updateCategory', { id: cat.id, arquivada: true }));
+  const acao = cat.arquivada ? 'Reativar' : 'Arquivar';
+  const arquivar = botao(acao, `${acao} ${cat.nome}`,
+    () => alterarCategoria('updateCategory', { id: cat.id, arquivada: !cat.arquivada }));
   li.append(nome, renomear, arquivar);
   return li;
 }
@@ -223,7 +226,7 @@ $('#novaCategoria').addEventListener('submit', async e => {
 $('#btnCategorias').onclick = () => { $('#erroCategorias').textContent = ''; renderCategorias(); $('#categorias').showModal(); };
 $('#fecharCategorias').onclick = () => $('#categorias').close();
 
-$('#novo').addEventListener('submit', async e => {
+formNovo.addEventListener('submit', async e => {
   e.preventDefault();
   const item = Object.fromEntries(new FormData(e.target));
   status('Salvando…');

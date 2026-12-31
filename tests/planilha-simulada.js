@@ -32,20 +32,23 @@ function valorDaCelula(valor) {
   return existe ? data : valor;
 }
 
-function criarAba() {
+function criarAba(colunas = 26) {
   const linhas = [];
   return {
     getLastRow: () => linhas.length,
     appendRow(valores) { linhas.push(valores.map(valorDaCelula)); },
     deleteRow(linha) { linhas.splice(linha - 1, 1); },
     setFrozenRows() {},
+    getMaxColumns: () => colunas,
     insertColumnsAfter(coluna, quantidade) {
+      colunas += quantidade;
       for (const linha of linhas) {
         while (linha.length < coluna) linha.push('');
         linha.splice(coluna, 0, ...Array(quantidade).fill(''));
       }
     },
     getRange(linha, coluna, qtdLinhas, qtdColunas) {
+      if (coluna + qtdColunas - 1 > colunas) throw new Error('intervalo fora da planilha');
       return {
         getValues: () => Array.from({ length: qtdLinhas }, (_, l) =>
           Array.from({ length: qtdColunas }, (_, c) => linhas[linha - 1 + l]?.[coluna - 1 + c] ?? '')),
@@ -62,9 +65,9 @@ function criarAba() {
   };
 }
 
-function criarServicosGoogle(token, abasIniciais) {
+function criarServicosGoogle(token, abasIniciais, colunas) {
   const abas = new Map(Object.entries(abasIniciais).map(([nome, linhas]) => {
-    const aba = criarAba();
+    const aba = criarAba(colunas?.[nome]);
     linhas.forEach(linha => aba.appendRow(linha));
     return [nome, aba];
   }));
@@ -98,10 +101,11 @@ function criarServicosGoogle(token, abasIniciais) {
  * e devolve a resposta já lida. `token` é o API_TOKEN configurado no script.
  * `abas` é o conteúdo inicial, como { NomeDaAba: [cabeçalhos, ...linhas] }; sem ele, a planilha
  * começa vazia. Use só para dados que a API não gravaria, como os digitados direto na planilha.
+ * `colunas` é a largura das abas iniciais ({ NomeDaAba: 8 }), para simular colunas vazias apagadas.
  * `celulas(aba)` lê a aba como o Usuário a vê, incluindo colunas que a API não conhece.
  */
-function criarApi({ token, abas = {} }) {
-  const servicos = criarServicosGoogle(token, abas);
+function criarApi({ token, abas = {}, colunas }) {
+  const servicos = criarServicosGoogle(token, abas, colunas);
   const { doPost } = vm.compileFunction(`${CODIGO}\nreturn { doPost };`, Object.keys(servicos), {
     filename: ARQUIVO,
   })(...Object.values(servicos));
@@ -109,7 +113,7 @@ function criarApi({ token, abas = {} }) {
     JSON.parse(doPost({ postData: { contents: JSON.stringify(corpo) } }).getContent());
   enviar.celulas = nome => {
     const aba = servicos.SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
-    return aba.getRange(1, 1, aba.getLastRow(), 12).getValues();
+    return aba.getRange(1, 1, aba.getLastRow(), aba.getMaxColumns()).getValues();
   };
   return enviar;
 }

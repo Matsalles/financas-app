@@ -5,8 +5,8 @@ const { criarApi } = require('./planilha-simulada');
 const TOKEN = 'token-de-teste';
 
 let chamar;
-const usarPlanilha = abas => {
-  const enviar = criarApi({ token: TOKEN, abas });
+const usarPlanilha = (abas, colunas) => {
+  const enviar = criarApi({ token: TOKEN, abas, colunas });
   chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
   chamar.celulas = enviar.celulas;
 };
@@ -232,9 +232,35 @@ describe('migrar planilha no formato antigo', () => {
     assert.equal(listar()[0].categoriaId, 'cat-1');
   });
 
-  test('categoria sem tipo assume o tipo dos lançamentos que a usam', () => {
-    usarPlanilha({ ...antiga(), Categorias: [CAT, ['Mercado', '', 900]] });
-    assert.deepEqual(categorias().map(c => [c.nome, c.tipo, c.orcamentoMensal]),
-      [['Mercado', 'despesa', 900], ['Trabalho', 'receita', '']]);
+  test('funciona quando as colunas vazias foram apagadas da planilha', () => {
+    usarPlanilha({ Lancamentos: antiga().Lancamentos.map(l => l.slice(0, 8)), Categorias: [CAT] },
+      { Lancamentos: 8, Categorias: 3 });
+    assert.equal(listar().length, 4);
+    assert.deepEqual(nomes(), ['Mercado', 'Trabalho']);
+  });
+
+  for (const tipo of ['', 'Despesas']) {
+    test(`categoria com tipo "${tipo}" assume o tipo dos lançamentos que a usam`, () => {
+      usarPlanilha({ ...antiga(), Categorias: [CAT, ['Mercado', tipo, 900]] });
+      assert.deepEqual(categorias().map(c => [c.nome, c.tipo, c.orcamentoMensal]),
+        [['Mercado', 'despesa', 900], ['Trabalho', 'receita', '']]);
+    });
+  }
+
+  test('linha de categoria copiada à mão, com o mesmo id, vira outra categoria', () => {
+    usarPlanilha({
+      Lancamentos: [[...TX, 'categoriaId'], ['x', '2026-03-05', 'Feira', 'Mercado', 'despesa', 30, '', '', 'cat-1']],
+      Categorias: [[...CAT, 'id', 'arquivada'],
+        ['Mercado', 'despesa', '', 'cat-1', false], ['Farmácia', 'despesa', '', 'cat-1', false]],
+    });
+    assert.equal(listar()[0].categoria, 'Mercado');
+    const [mercado, farmacia] = categorias();
+    assert.equal(mercado.id, 'cat-1');
+    assert.ok(farmacia.id && farmacia.id !== 'cat-1');
+  });
+
+  test('mudar maiúsculas do cabeçalho não refaz a migração', () => {
+    usarPlanilha({ Categorias: [[...CAT, 'ID', 'arquivada'], ['Lazer', 'despesa', '', 'cat-1', true]] });
+    assert.deepEqual(categorias({ incluirArquivadas: true }).map(c => [c.id, c.arquivada]), [['cat-1', true]]);
   });
 });

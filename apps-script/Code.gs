@@ -208,15 +208,16 @@ function prepararPlanilha_() {
   const pendentes = rows.filter(r =>
     !semCategoria_(r.categoria) && !ids.has(r.categoriaId) && TIPOS.includes(chave_(r.tipo)));
 
-  // Categoria sem tipo assume o do primeiro Lançamento que a usa.
-  const semTipo = cats.filter(c => c.nome && !c.tipo);
+  // Categoria sem tipo válido assume o do primeiro Lançamento que a usa.
+  const semTipo = cats.filter(c => c.nome && !TIPOS.includes(c.tipo));
   semTipo.forEach(c => {
     const uso = pendentes.find(r => chave_(r.categoria) === chave_(c.nome));
     if (uso && !acharCategoria_(cats, c.nome, chave_(uso.tipo))) c.tipo = chave_(uso.tipo);
   });
-  if (semTipo.some(c => c.tipo)) gravarColuna_(SHEET_CAT, CAT_HEADERS, 'tipo', cats.map(c => c.tipo));
+  if (semTipo.some(c => TIPOS.includes(c.tipo))) gravarColuna_(SHEET_CAT, CAT_HEADERS, 'tipo', cats.map(c => c.tipo));
 
-  const semId = cats.filter(c => c.nome && !c.id);
+  // Id repetido vem de linha copiada à mão: a primeira fica com ele.
+  const semId = cats.filter((c, i) => c.nome && (!c.id || cats.findIndex(o => o.id === c.id) !== i));
   semId.forEach(c => { c.id = Utilities.getUuid(); });
   if (semId.length) gravarColuna_(SHEET_CAT, CAT_HEADERS, 'id', cats.map(c => c.id));
 
@@ -233,7 +234,8 @@ function prepararPlanilha_() {
 function acrescentarColunas_(name, headers, antigas) {
   const sh = ensureSheet_(name, headers);
   const novas = headers.slice(antigas);
-  if (sh.getRange(1, antigas + 1, 1, 1).getValues()[0][0] === novas[0]) return;
+  const temColuna = sh.getMaxColumns() > antigas; // colunas vazias podem ter sido apagadas
+  if (temColuna && chave_(sh.getRange(1, antigas + 1, 1, 1).getValues()[0][0]) === chave_(novas[0])) return;
   sh.insertColumnsAfter(antigas, novas.length);
   sh.getRange(1, antigas + 1, 1, novas.length).setValues([novas]).setFontWeight('bold');
 }

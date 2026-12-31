@@ -38,7 +38,7 @@ Movimentação de dinheiro entre duas **Contas** do mesmo **Usuário** (ex.: pag
 ### Planejamento
 
 **Categoria**:
-Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ter **Subcategorias**, em no máximo dois níveis.
+Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ter **Subcategorias**, em no máximo dois níveis. Uma categoria arquivada deixa de ser oferecida para novos **Lançamentos**, mas continua no histórico e nos totais, e pode ser reativada.
 
 **Subcategoria**:
 **Categoria** que fica dentro de outra (ex.: Mercado dentro de Alimentação). Herda o tipo da categoria-mãe.
