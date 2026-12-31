@@ -38,5 +38,16 @@ o JSON vai no corpo. A resposta do Web App inclui `Access-Control-Allow-Origin: 
 5. No GitHub: **Settings > Pages > Deploy from branch**, branch `main`, pasta `/docs`.
 6. Abra o site, clique em ⚙ e informe URL e token.
 
+## Testes
+Requer Node.js 20 ou mais novo. Não precisa de `npm install`, planilha real nem conta Google:
+
+```
+npm test
+```
+
+Os testes (`tests/api.test.js`) chamam a API por `doPost`, com uma planilha simulada em memória
+(`tests/planilha-simulada.js`), e conferem a resposta e os lançamentos resultantes. A simulação
+cobre só os serviços do Google que o `Code.gs` usa; ao usar um método novo, inclua-o nela.
+
 ## Próximos passos possíveis
 Edição de lançamentos, gráfico por categoria, orçamento vs. realizado, cache offline.
