@@ -60,5 +60,15 @@ Os testes (`tests/*.test.js`) chamam a API por `doPost`, com uma planilha simula
 (`tests/planilha-simulada.js`), e conferem a resposta e os lançamentos resultantes. A simulação
 cobre só os serviços do Google que o `Code.gs` usa; ao usar um método novo, inclua-o nela.
 
+## Rodar o site localmente
+```
+npm run local
+```
+
+Abra `http://localhost:8124`, clique em ⚙ e informe a URL `http://localhost:8124/api` e o token `local`.
+O site usa o `Code.gs` deste repositório com a planilha simulada: nada vai para a planilha real, e os
+dados somem ao fechar o servidor. Mudanças em `docs/` aparecem ao recarregar a página; para mudanças
+no `Code.gs`, reinicie o servidor.
+
 ## Próximos passos possíveis
 Gráfico por categoria, orçamento vs. realizado, cache offline.
