@@ -2,17 +2,25 @@ const $ = s => document.querySelector(s);
 const brl = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const cfg = () => ({ url: localStorage.getItem('apiUrl'), token: localStorage.getItem('apiToken') });
 
+const ERROS = {
+  unauthorized: 'Token inválido. Confira o token em Configurações (⚙).',
+  'id não encontrado': 'Lançamento não encontrado na planilha. Ele pode ter sido excluído ou estar sem id.',
+};
+
 // POST com text/plain = "simple request": sem preflight CORS (Apps Script não responde OPTIONS).
 async function api(action, payload = {}) {
   const { url, token } = cfg();
   if (!url || !token) { $('#config').showModal(); throw new Error('Configure URL e token'); }
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ token, action, ...payload }),
-  });
-  const json = await res.json();
-  if (!json.ok) throw new Error(json.error);
+  let json;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ token, action, ...payload }),
+    });
+    json = await res.json();
+  } catch { throw new Error('Não foi possível falar com a API. Verifique a internet e a URL em Configurações (⚙).'); }
+  if (!json.ok) throw new Error(ERROS[json.error] || json.error);
   return json.data;
 }
 
@@ -38,16 +46,52 @@ function render(itens) {
       const td = document.createElement('td'); td.textContent = v; tr.append(td); // textContent evita XSS
     }
     tr.lastChild.className = 'num';
-    const del = document.createElement('button');
-    del.textContent = '✕'; del.title = 'Excluir';
-    del.onclick = async () => { if (confirm('Excluir?')) { await api('delete', { id: it.id }); carregar(); } };
-    const td = document.createElement('td'); td.append(del); tr.append(td);
+    const td = document.createElement('td');
+    td.className = 'acoes';
+    td.append(botao('✎', `Editar ${it.descricao}`, () => abrirEdicao(it)),
+      botao('✕', `Excluir ${it.descricao}`, () => excluir(it)));
+    tr.append(td);
     return tr;
   }));
   $('#totReceita').textContent = brl(rec);
   $('#totDespesa').textContent = brl(desp);
   $('#totSaldo').textContent = brl(rec - desp);
 }
+
+function botao(texto, titulo, onclick) {
+  const b = Object.assign(document.createElement('button'), { textContent: texto, title: titulo, onclick });
+  b.setAttribute('aria-label', titulo);
+  return b;
+}
+
+async function excluir(it) {
+  if (!confirm(`Excluir "${it.descricao}" (${brl(it.valor)})?`)) return;
+  status('Excluindo…');
+  try { await api('delete', { id: it.id }); carregar(); }
+  catch (err) { status(err.message); }
+}
+
+const formEditar = $('#formEditar');
+let salvando = false;
+
+function abrirEdicao(it) {
+  for (const campo of formEditar.querySelectorAll('[name]')) campo.value = it[campo.name];
+  $('#erroEditar').textContent = '';
+  $('#editar').showModal();
+}
+
+formEditar.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (salvando) return;
+  const item = Object.fromEntries(new FormData(formEditar));
+  salvando = $('#salvarEdicao').disabled = $('#cancelarEdicao').disabled = true;
+  $('#erroEditar').textContent = '';
+  try { await api('update', { item }); $('#editar').close(); carregar(); }
+  catch (err) { $('#erroEditar').textContent = err.message; }
+  finally { salvando = $('#salvarEdicao').disabled = $('#cancelarEdicao').disabled = false; }
+});
+$('#cancelarEdicao').onclick = () => $('#editar').close();
+$('#editar').addEventListener('cancel', e => { if (salvando) e.preventDefault(); });
 
 async function carregarCategorias() {
   try {

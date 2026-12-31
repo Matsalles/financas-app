@@ -50,4 +50,4 @@ Os testes (`tests/api.test.js`) chamam a API por `doPost`, com uma planilha simu
 cobre só os serviços do Google que o `Code.gs` usa; ao usar um método novo, inclua-o nela.
 
 ## Próximos passos possíveis
-Edição de lançamentos, gráfico por categoria, orçamento vs. realizado, cache offline.
+Gráfico por categoria, orçamento vs. realizado, cache offline.

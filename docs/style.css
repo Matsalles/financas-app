@@ -14,3 +14,7 @@ tr.receita .num { color: var(--verde); }
 tr.despesa .num { color: var(--vermelho); }
 dialog label { display: grid; margin: .5rem 0; }
 .hint { font-size: .8rem; color: #666; }
+.acoes { white-space: nowrap; }
+.acoes button + button { margin-left: .25rem; }
+.erro { color: var(--vermelho); }
+.erro:empty { display: none; }
