@@ -52,7 +52,7 @@ Valor que o **Usuário** preenche como teto para o total de **Despesas** do mês
 _Avoid_: orçamento total
 
 **Recorrência**:
-Regra mensal ou anual que gera **Lançamentos** sozinha, inclusive os atrasados, com valor próprio que o **Usuário** pode editar a qualquer momento (vale dali em diante). Só existe para **Categorias** marcadas pelo **Usuário** como permitindo recorrência, como assinatura e empréstimo.
+Regra mensal ou anual, com data de início e, opcionalmente, de fim, que gera **Lançamentos** sozinha, inclusive os atrasados, até o fim programado, com valor próprio que o **Usuário** pode editar a qualquer momento (vale dali em diante). Só existe para **Categorias** marcadas pelo **Usuário** como permitindo recorrência, como assinatura e empréstimo.
 _Avoid_: lançamento recorrente, conta fixa
 
 ### Indicadores
