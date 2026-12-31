@@ -85,7 +85,9 @@ describe('adicionar', () => {
     assert.ok(criado.id);
     assert.notEqual(criado.id, outro.id);
     assert.ok(!isNaN(Date.parse(criado.criadoEm)));
-    assert.deepEqual(listar()[0], { ...mercado, id: criado.id, criadoEm: criado.criadoEm });
+    assert.deepEqual(listar()[0], {
+      ...mercado, id: criado.id, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId,
+    });
   });
 
   test('valor enviado como texto pelo formulário é gravado como número', () => {
@@ -116,7 +118,9 @@ describe('editar', () => {
 
     assert.equal(resposta.id, criado.id);
     assert.equal(resposta.valor, 80);
-    assert.deepEqual(listar(), [{ ...editado, criadoEm: criado.criadoEm }, outro]);
+    assert.deepEqual(listar(), [
+      { ...editado, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId }, outro,
+    ]);
   });
 
   test('campo não enviado mantém o valor atual', () => {
@@ -160,23 +164,33 @@ describe('resumo do mês', () => {
     adicionar({ ...mercado, valor: 49.5 });
     adicionar(salario);
     adicionar({ ...mercado, data: '2025-03-10' });
-    assert.deepEqual(resumir('2026-03'), { receitas: 5000, despesas: 200, resultado: 4800 });
+    assert.deepEqual(resumir('2026-03'), { receitas: 5000, despesas: 200, resultado: 4800, semCategoria: 0 });
   });
 
   test('mês sem lançamentos tem tudo zerado', () => {
     adicionar(mercado);
-    assert.deepEqual(resumir('2026-05'), { receitas: 0, despesas: 0, resultado: 0 });
+    assert.deepEqual(resumir('2026-05'), { receitas: 0, despesas: 0, resultado: 0, semCategoria: 0 });
   });
 
   test('Resultado do mês fica negativo quando as Despesas passam das Receitas', () => {
     adicionar(mercado);
-    assert.deepEqual(resumir('2026-03'), { receitas: 0, despesas: 150.5, resultado: -150.5 });
+    assert.deepEqual(resumir('2026-03'), { receitas: 0, despesas: 150.5, resultado: -150.5, semCategoria: 0 });
   });
 
   test('centavos não acumulam erro de arredondamento', () => {
     adicionar({ ...mercado, valor: 0.1 });
     adicionar({ ...mercado, valor: 0.2 });
-    assert.deepEqual(resumir('2026-03'), { receitas: 0, despesas: 0.3, resultado: -0.3 });
+    assert.deepEqual(resumir('2026-03'), { receitas: 0, despesas: 0.3, resultado: -0.3, semCategoria: 0 });
+  });
+
+  test('conta os lançamentos do mês sem categoria, que continuam nos totais', () => {
+    adicionar(mercado);
+    adicionar({ ...mercado, categoria: '', valor: 10 });
+    adicionar({ ...mercado, categoria: '', valor: 20 });
+    adicionar({ ...mercado, categoria: '', data: '2026-04-01' });
+    const { semCategoria, despesas } = resumir('2026-03');
+    assert.equal(semCategoria, 2);
+    assert.equal(despesas, 180.5);
   });
 
   test('acompanha edição e exclusão de lançamentos', () => {

@@ -39,6 +39,12 @@ function criarAba() {
     appendRow(valores) { linhas.push(valores.map(valorDaCelula)); },
     deleteRow(linha) { linhas.splice(linha - 1, 1); },
     setFrozenRows() {},
+    insertColumnsAfter(coluna, quantidade) {
+      for (const linha of linhas) {
+        while (linha.length < coluna) linha.push('');
+        linha.splice(coluna, 0, ...Array(quantidade).fill(''));
+      }
+    },
     getRange(linha, coluna, qtdLinhas, qtdColunas) {
       return {
         getValues: () => Array.from({ length: qtdLinhas }, (_, l) =>
@@ -68,7 +74,7 @@ function criarServicosGoogle(token, abasIniciais) {
     insertSheet(nome) { abas.set(nome, criarAba()); return abas.get(nome); },
   };
   return {
-    SpreadsheetApp: { getActiveSpreadsheet: () => planilha },
+    SpreadsheetApp: { getActiveSpreadsheet: () => planilha, flush() {} },
     PropertiesService: {
       getScriptProperties: () => ({ getProperty: nome => (nome === 'API_TOKEN' ? token : null) }),
     },
@@ -92,13 +98,20 @@ function criarServicosGoogle(token, abasIniciais) {
  * e devolve a resposta já lida. `token` é o API_TOKEN configurado no script.
  * `abas` é o conteúdo inicial, como { NomeDaAba: [cabeçalhos, ...linhas] }; sem ele, a planilha
  * começa vazia. Use só para dados que a API não gravaria, como os digitados direto na planilha.
+ * `celulas(aba)` lê a aba como o Usuário a vê, incluindo colunas que a API não conhece.
  */
 function criarApi({ token, abas = {} }) {
   const servicos = criarServicosGoogle(token, abas);
   const { doPost } = vm.compileFunction(`${CODIGO}\nreturn { doPost };`, Object.keys(servicos), {
     filename: ARQUIVO,
   })(...Object.values(servicos));
-  return corpo => JSON.parse(doPost({ postData: { contents: JSON.stringify(corpo) } }).getContent());
+  const enviar = corpo =>
+    JSON.parse(doPost({ postData: { contents: JSON.stringify(corpo) } }).getContent());
+  enviar.celulas = nome => {
+    const aba = servicos.SpreadsheetApp.getActiveSpreadsheet().getSheetByName(nome);
+    return aba.getRange(1, 1, aba.getLastRow(), 12).getValues();
+  };
+  return enviar;
 }
 
 module.exports = { criarApi };
