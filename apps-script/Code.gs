@@ -23,6 +23,7 @@ function doPost(e) {
 
     switch (req.action) {
       case 'list':        return json_({ ok: true, data: listTx_(req.mes) });
+      case 'summary':     return json_({ ok: true, data: summary_(req.mes) });
       case 'categories':  return json_({ ok: true, data: readSheet_(SHEET_CAT, CAT_HEADERS) });
       case 'add':         return json_({ ok: true, data: withLock_(() => addTx_(req.item)) });
       case 'update':      return json_({ ok: true, data: withLock_(() => updateTx_(req.item)) });
@@ -44,6 +45,22 @@ function setup() {
 function listTx_(mes) { // mes opcional: 'AAAA-MM'
   const rows = readSheet_(SHEET_TX, TX_HEADERS);
   return mes ? rows.filter(r => String(r.data).slice(0, 7) === mes) : rows;
+}
+
+/** Resumo do mês ('AAAA-MM'). Soma em centavos para não acumular erro de ponto flutuante. */
+function summary_(mes) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes || '')) throw 'mês inválido (AAAA-MM)';
+  const centavos = { receita: 0, despesa: 0 };
+  listTx_(mes).forEach(tx => {
+    // A planilha pode ser editada à mão: melhor apontar o erro do que somar errado.
+    try { validate_(tx); } catch (err) { throw `lançamento "${tx.descricao}" (${tx.data}): ${err}`; }
+    centavos[tx.tipo] += Math.round(tx.valor * 100);
+  });
+  return {
+    receitas: centavos.receita / 100,
+    despesas: centavos.despesa / 100,
+    resultado: (centavos.receita - centavos.despesa) / 100,
+  };
 }
 
 function addTx_(item) {
