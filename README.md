@@ -7,24 +7,34 @@ Navegador (GitHub Pages, /docs)  --POST text/plain-->  Apps Script Web App  --> 
 ```
 - **Front** (`docs/`): HTML/CSS/JS puro, sem build. Publicado pelo GitHub Pages a partir da pasta `/docs`.
 - **API** (`apps-script/Code.gs`): script vinculado à planilha, implantado como Web App.
-- **Planilha**: abas `Lancamentos` e `Categorias` (criadas por `setup()`).
+- **Planilha**: abas `Lancamentos`, `Categorias` e `Contas` (criadas por `setup()`).
 
 ### Formato da planilha
 | Aba | Colunas |
 |---|---|
-| Lancamentos | id, data (AAAA-MM-DD), descricao, categoria, tipo (receita/despesa), valor, conta, criadoEm, categoriaId |
+| Lancamentos | id, data (AAAA-MM-DD), descricao, categoria, tipo (receita/despesa), valor, conta, criadoEm, categoriaId, contaId |
 | Categorias | nome, tipo, orcamentoMensal, id, arquivada |
+| Contas | nome, id, arquivada |
 
 O vínculo entre Lançamento e Categoria é o `categoriaId`; o nome em `categoria` é só para leitura.
 Para lançar direto na planilha, escreva o nome da categoria e deixe `categoriaId` vazio: a API
 completa na próxima chamada e cadastra a categoria se ela não existir. Para trocar a categoria à
 mão, mude o nome e apague o `categoriaId`. `arquivada` é VERDADEIRO ou FALSO.
+A Conta funciona do mesmo jeito, com `conta` e `contaId`. Pelo app ela é obrigatória; um lançamento
+da planilha sem conta é aceito, aparece como "Sem conta" e não entra em nenhum Saldo.
+Lançamento com valor vazio ou data que não existe faz o resumo daquele mês e o Saldo
+da conta dele mostrarem um erro que o identifica.
+
+### Saldo por conta
+O Saldo é a soma das Receitas menos as Despesas da conta em todos os meses, inclusive com data
+futura. Não há saldo inicial: o que havia na conta antes do primeiro lançamento não é contado.
 
 ### Atualizar uma planilha do formato antigo
 Faça uma cópia da planilha, cole o `Code.gs` atual e atualize a implantação. Na primeira chamada (ou
-ao rodar `setup`), a API acrescenta as colunas novas, dá um id a cada categoria, cadastra as que só
+ao rodar `setup`), a API acrescenta as colunas novas, dá um id a cada categoria e conta, cadastra as que só
 existiam nos lançamentos e liga tudo. Nomes que só diferem em maiúsculas ou espaços nas pontas viram
-a mesma categoria. Nada é apagado, e colunas suas ao lado são preservadas.
+a mesma categoria ou conta. Se já houver uma aba `Contas` com outro conteúdo, a API pede para
+renomeá-la e não altera nada. Nada é apagado, e colunas suas ao lado são preservadas.
 
 ## CORS
 O Apps Script não responde a `OPTIONS`, então requisições com preflight falham. Por isso

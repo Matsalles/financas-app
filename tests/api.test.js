@@ -17,6 +17,7 @@ let chamar; // ação já autenticada
 beforeEach(() => {
   enviar = criarApi({ token: TOKEN });
   chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
+  chamarOk('addAccount', { item: { nome: 'Banco' } });
 });
 
 function chamarOk(action, dados) {
@@ -86,7 +87,8 @@ describe('adicionar', () => {
     assert.notEqual(criado.id, outro.id);
     assert.ok(!isNaN(Date.parse(criado.criadoEm)));
     assert.deepEqual(listar()[0], {
-      ...mercado, id: criado.id, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId,
+      ...mercado, id: criado.id, criadoEm: criado.criadoEm,
+      categoriaId: criado.categoriaId, contaId: criado.contaId,
     });
   });
 
@@ -100,6 +102,9 @@ describe('adicionar', () => {
     ['data fora do formato', { ...mercado, data: '31/03/2026' }, 'data inválida (AAAA-MM-DD)'],
     ['tipo desconhecido', { ...mercado, tipo: 'outro' }, 'tipo deve ser receita ou despesa'],
     ['valor não numérico', { ...mercado, valor: 'abc' }, 'valor inválido'],
+    ['valor vazio', { ...mercado, valor: '' }, 'valor inválido'],
+    ['valor só com espaços', { ...mercado, valor: '  ' }, 'valor inválido'],
+    ['valor null', { ...mercado, valor: null }, 'valor inválido'],
   ]) {
     test(`recusa ${caso} e não grava nada`, () => {
       assert.deepEqual(chamar('add', { item }), { ok: false, error: erro });
@@ -119,7 +124,7 @@ describe('editar', () => {
     assert.equal(resposta.id, criado.id);
     assert.equal(resposta.valor, 80);
     assert.deepEqual(listar(), [
-      { ...editado, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId }, outro,
+      { ...editado, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId, contaId: criado.contaId }, outro,
     ]);
   });
 
@@ -132,13 +137,12 @@ describe('editar', () => {
     assert.equal(lancamento.valor, 99);
   });
 
-  test('permite trocar tipo e categoria e limpar campo opcional', () => {
+  test('permite trocar tipo e categoria', () => {
     const { id } = adicionar(mercado);
-    editar({ ...mercado, id, tipo: 'receita', categoria: 'Reembolso', conta: '' });
+    editar({ ...mercado, id, tipo: 'receita', categoria: 'Reembolso' });
     const [lancamento] = listar();
     assert.equal(lancamento.tipo, 'receita');
     assert.equal(lancamento.categoria, 'Reembolso');
-    assert.equal(lancamento.conta, '');
   });
 
   test('recusa id vazio e não altera nada', () => {
@@ -147,6 +151,14 @@ describe('editar', () => {
     assert.deepEqual(listar(), []);
   });
 
+  for (const valor of ['', '  ', null]) {
+    test(`recusa valor ${JSON.stringify(valor)} e não altera nada`, () => {
+      const criado = adicionar(mercado);
+      assert.deepEqual(chamar('update', { item: { ...criado, valor } }), { ok: false, error: 'valor inválido' });
+      assert.deepEqual(listar(), [criado]);
+    });
+  }
+
   test('recusa dado inválido ou id inexistente e não altera nada', () => {
     const criado = adicionar(mercado);
     assert.deepEqual(chamar('update', { item: { ...criado, valor: 'abc' } }),
@@ -154,6 +166,57 @@ describe('editar', () => {
     assert.deepEqual(chamar('update', { item: { ...salario, id: 'nao-existe' } }),
       { ok: false, error: 'id não encontrado' });
     assert.deepEqual(listar(), [criado]);
+  });
+});
+
+describe('data que não existe no calendário', () => {
+  const recusada = { ok: false, error: 'data inválida (AAAA-MM-DD)' };
+
+  for (const data of ['2026-02-31', '2026-04-31', '2026-13-01', '2026-00-10', '2026-01-00', '2026-02-29', '2100-02-29']) {
+    test(`${data} é recusada ao adicionar e ao editar, sem gravar nada`, () => {
+      const criado = adicionar(mercado);
+      assert.deepEqual(chamar('add', { item: { ...mercado, data } }), recusada);
+      assert.deepEqual(chamar('update', { item: { ...criado, data } }), recusada);
+      assert.deepEqual(listar(), [criado]);
+    });
+  }
+
+  test('29 de fevereiro é aceito em ano bissexto', () => {
+    const { id } = adicionar({ ...mercado, data: '2028-02-29' });
+    editar({ ...mercado, id, data: '2000-02-29' });
+    assert.equal(listar()[0].data, '2000-02-29');
+  });
+});
+
+describe('fusos diferentes na planilha e no script', () => {
+  for (const [fusoPlanilha, fusoScript] of [
+    ['America/Sao_Paulo', 'America/Los_Angeles'], // script atrás da planilha
+    ['America/Sao_Paulo', 'Asia/Tokyo'],
+    ['Asia/Tokyo', 'America/Sao_Paulo'],
+  ]) {
+    test(`planilha em ${fusoPlanilha} e script em ${fusoScript}: a data e o mês não mudam`, () => {
+      enviar = criarApi({ token: TOKEN, fusoPlanilha, fusoScript });
+      chamarOk('addAccount', { item: { nome: 'Banco' } });
+      const { id } = adicionar(salario);
+      assert.deepEqual(listar().map(l => l.data), ['2026-04-01']);
+      assert.deepEqual(descricoes(listar('2026-04')), ['Salário']);
+      assert.deepEqual(listar('2026-03'), []);
+      assert.equal(resumir('2026-04').receitas, 5000);
+
+      editar({ ...salario, id, data: '2026-05-01' });
+      assert.deepEqual(listar('2026-05').map(l => l.data), ['2026-05-01']);
+    });
+  }
+});
+
+describe('valor zero', () => {
+  test('enviado explicitamente, é aceito ao adicionar e ao editar', () => {
+    const { id } = adicionar({ ...mercado, valor: 0 });
+    adicionar({ ...mercado, valor: '0' });
+    assert.deepEqual(listar().map(l => l.valor), [0, 0]);
+    editar({ ...mercado, id, valor: 10 });
+    editar({ ...mercado, id, valor: 0 });
+    assert.equal(listar()[0].valor, 0);
   });
 });
 
@@ -226,19 +289,25 @@ describe('resumo do mês', () => {
     }
   });
 
-  test('valor inválido digitado na planilha é apontado, em vez de somar errado', () => {
-    const api = criarApi({
-      token: TOKEN,
-      abas: {
-        Lancamentos: [
-          ['id', 'data', 'descricao', 'categoria', 'tipo', 'valor', 'conta', 'criadoEm'],
-          ['1', '2026-03-31', 'Mercado', 'Alimentação', 'despesa', 'R$ 150', 'Banco', ''],
-        ],
-      },
+  for (const [caso, data, valor, erro] of [
+    ['valor não numérico', '2026-03-31', 'R$ 150', 'valor inválido'],
+    ['valor vazio', '2026-03-31', '', 'valor inválido'],
+    ['data inexistente', '2026-02-31', 150, 'data inválida (AAAA-MM-DD)'],
+  ]) {
+    test(`${caso} na planilha é apontado, em vez de somar errado`, () => {
+      const api = criarApi({
+        token: TOKEN,
+        abas: {
+          Lancamentos: [
+            ['id', 'data', 'descricao', 'categoria', 'tipo', 'valor', 'conta', 'criadoEm'],
+            ['1', data, 'Mercado', 'Alimentação', 'despesa', valor, 'Banco', ''],
+          ],
+        },
+      });
+      assert.deepEqual(api({ token: TOKEN, action: 'summary', mes: data.slice(0, 7) }),
+        { ok: false, error: `lançamento "Mercado" (${data}): ${erro}` });
     });
-    assert.deepEqual(api({ token: TOKEN, action: 'summary', mes: '2026-03' }),
-      { ok: false, error: 'lançamento "Mercado" (2026-03-31): valor inválido' });
-  });
+  }
 });
 
 test('ação desconhecida é recusada', () => {

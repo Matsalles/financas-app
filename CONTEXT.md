@@ -71,7 +71,8 @@ Comparação, por **Categoria** e mês, entre o **Orçamento** e a soma das **De
 ## Relationships
 
 - Um **Usuário** tem exatamente uma **Planilha**.
-- Um **Lançamento** pertence a uma **Conta** e a no máximo uma **Categoria**; sem nenhuma, aparece como "Sem categoria", que não é uma **Categoria** cadastrada.
+- Um **Lançamento** feito pelo app pertence a uma **Conta**; um escrito na **Planilha** sem conta aparece como "Sem conta" e não entra em nenhum **Saldo**. Um nome de conta novo escrito na **Planilha** cadastra a **Conta**.
+- Um **Lançamento** pertence a no máximo uma **Categoria**; sem nenhuma, aparece como "Sem categoria", que não é uma **Categoria** cadastrada.
 - Uma **Categoria** de **Despesa** tem no máximo um **Orçamento**.
 - O **Limite do mês** é um só por **Usuário** e não é a soma dos **Orçamentos**.
 - Uma **Subcategoria** tem exatamente uma categoria-mãe.

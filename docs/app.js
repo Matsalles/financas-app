@@ -26,6 +26,8 @@ async function api(action, payload = {}) {
   return json.data;
 }
 
+let contas = []; // inclui as arquivadas; `saldo` é null quando não deu para calcular
+
 const status = msg => ($('#status').textContent = msg || '');
 function mostrarErro(msg) {
   status(msg);
@@ -33,12 +35,15 @@ function mostrarErro(msg) {
 }
 
 // avisoSeFalhar: o que já deu certo antes de recarregar, para a falha da lista não parecer falha da operação.
+let ultimaCarga = 0;
 async function carregar(avisoSeFalhar = '') {
+  const carga = ++ultimaCarga;
   status('Carregando…');
   const mes = ($('#mes').value ||= mesAtual()); // o campo pode ser limpo; o resumo exige um mês
-  const [lista, resumo] = await Promise.allSettled([api('list', { mes }), api('summary', { mes })]);
-  if (mes !== $('#mes').value) return; // trocou de mês enquanto carregava
-  if (lista.value?.some(it => !('categoriaId' in it))) { // editar aqui apagaria a categoria
+  const [lista, resumo, lidas] = await Promise.allSettled(
+    [api('list', { mes }), api('summary', { mes }), lerContas()]);
+  if (carga !== ultimaCarga) return; // outra carga, mais nova, começou no meio (troca de mês, gravação)
+  if (lista.value?.some(it => !('contaId' in it))) { // a API antiga perderia a conta ao editar
     mostrarErro(API_ANTIGA);
     return;
   }
@@ -46,7 +51,14 @@ async function carregar(avisoSeFalhar = '') {
     renderLista(lista.value.sort((a, b) => b.data.localeCompare(a.data)));
   }
   renderResumo(resumo.value);
-  const erro = lista.reason ?? resumo.reason;
+  if (lidas.value) atualizarContas(lidas.value);
+  else {
+    contas = contas.map(c => ({ ...c, saldo: null })); // "–" em vez de saldos desatualizados
+    renderContas();
+  }
+  const contaComErro = lidas.value?.find(c => c.erro);
+  const erro = lista.reason ?? resumo.reason ?? lidas.reason
+    ?? (contaComErro && new Error(`Saldo de ${contaComErro.nome}: ${contaComErro.erro}`));
   if (erro) mostrarErro(avisoSeFalhar + erro.message); else status('');
 }
 
@@ -61,11 +73,30 @@ function renderResumo(resumo) {
     ? '1 lançamento deste mês está sem categoria.' : `${n} lançamentos deste mês estão sem categoria.`;
 }
 
+function atualizarContas(novas) {
+  contas = novas;
+  renderContas();
+  $('#semContas').hidden = contas.some(c => !c.arquivada);
+}
+
+function renderContas() {
+  preencherContas(formNovo.elements.contaId);
+  if ($('#editar').open) preencherContas(formEditar.elements.contaId, emEdicao);
+  cadastroContas.atualizar();
+  $('#listaSaldos').replaceChildren(...contas.filter(c => !c.arquivada).map(c => {
+    const li = document.createElement('li');
+    const nome = Object.assign(document.createElement('span'), { textContent: c.nome });
+    li.append(nome, Object.assign(document.createElement('strong'), { textContent: textoSaldo(c) }));
+    return li;
+  }));
+}
+const textoSaldo = conta => (conta.saldo == null ? '–' : brl(conta.saldo));
+
 function renderLista(itens) {
   $('#lista').replaceChildren(...itens.map(it => {
     const tr = document.createElement('tr');
     tr.className = it.tipo;
-    for (const v of [it.data, it.descricao, it.categoria || 'Sem categoria', it.conta, brl(it.valor)]) {
+    for (const v of [it.data, it.descricao, it.categoria || 'Sem categoria', it.conta || 'Sem conta', brl(it.valor)]) {
       const td = document.createElement('td'); td.textContent = v; tr.append(td); // textContent evita XSS
     }
     tr.lastChild.className = 'num';
@@ -92,7 +123,7 @@ async function excluir(it) {
 }
 
 const formEditar = $('#formEditar');
-let idEmEdicao;
+let emEdicao; // o Lançamento aberto na janela
 let salvando = false;
 
 function setSalvando(valor) {
@@ -101,12 +132,14 @@ function setSalvando(valor) {
 }
 
 function abrirEdicao(it) {
-  idEmEdicao = it.id;
-  const { tipo, categoriaId } = formEditar.elements;
+  emEdicao = it;
+  const { tipo, categoriaId, contaId } = formEditar.elements;
   tipo.onchange = () => preencherCategorias(categoriaId, tipo.value, it);
   categoriaId.value = ''; // não herda a escolha da edição anterior
   preencherCategorias(categoriaId, it.tipo, it);
-  for (const campo of formEditar.querySelectorAll('[name]:not([name=categoriaId])')) campo.value = it[campo.name];
+  contaId.value = '';
+  preencherContas(contaId, it);
+  for (const campo of formEditar.querySelectorAll('input, [name=tipo]')) campo.value = it[campo.name];
   $('#erroEditar').textContent = '';
   $('#editar').showModal();
 }
@@ -114,7 +147,7 @@ function abrirEdicao(it) {
 formEditar.addEventListener('submit', async e => {
   e.preventDefault();
   if (salvando) return;
-  const item = { ...Object.fromEntries(new FormData(formEditar)), id: idEmEdicao };
+  const item = { ...Object.fromEntries(new FormData(formEditar)), id: emEdicao.id };
   setSalvando(true);
   $('#erroEditar').textContent = '';
   try {
@@ -155,76 +188,124 @@ formNovo.elements.tipo.onchange = atualizarNovo;
 async function carregarCategorias() {
   categorias = await api('categories', { incluirArquivadas: true });
   atualizarNovo();
-  renderCategorias();
+  cadastroCategorias.render();
 }
-const iniciarCategorias = () => carregarCategorias().catch(e => mostrarErro(e.message));
 
-function renderCategorias() {
-  const grupos = [
+const cadastroCategorias = criarCadastro({
+  dialogo: $('#categorias'),
+  abrir: $('#btnCategorias'),
+  nomeDoItem: 'Categoria',
+  acoes: { cadastrar: 'addCategory', alterar: 'updateCategory' },
+  recarregar: carregarCategorias,
+  grupos: () => [
     ['Despesas', categorias.filter(c => c.tipo === 'despesa' && !c.arquivada)],
     ['Receitas', categorias.filter(c => c.tipo === 'receita' && !c.arquivada)],
     ['Sem tipo (preencha na planilha)', categorias.filter(c => !['despesa', 'receita'].includes(c.tipo) && !c.arquivada)],
     ['Arquivadas', categorias.filter(c => c.arquivada)],
-  ];
-  $('#listaCategorias').replaceChildren(...grupos.filter(([, cats]) => cats.length).flatMap(([titulo, cats]) => {
-    const h3 = Object.assign(document.createElement('h3'), { textContent: titulo });
-    const ul = document.createElement('ul');
-    ul.append(...cats.map(linhaCategoria));
-    return [h3, ul];
-  }));
-}
-
-function linhaCategoria(cat) {
-  const li = document.createElement('li');
-  const nome = document.createElement('span');
-  nome.textContent = cat.arquivada ? `${cat.nome} (${cat.tipo || 'sem tipo'})` : cat.nome;
-  const renomear = botao('Renomear', `Renomear ${cat.nome}`, () => li.replaceChildren(formRenomear(cat, li)));
-  const acao = cat.arquivada ? 'Reativar' : 'Arquivar';
-  const arquivar = botao(acao, `${acao} ${cat.nome}`,
-    () => alterarCategoria('updateCategory', { id: cat.id, arquivada: !cat.arquivada }));
-  li.append(nome, renomear, arquivar);
-  return li;
-}
-
-function formRenomear(cat, li) {
-  const form = document.createElement('form');
-  const campo = Object.assign(document.createElement('input'), { value: cat.nome, required: true });
-  campo.setAttribute('aria-label', `Novo nome de ${cat.nome}`);
-  const cancelar = botao('Cancelar', 'Cancelar', () => li.replaceWith(linhaCategoria(cat)));
-  cancelar.type = 'button';
-  form.append(campo, Object.assign(document.createElement('button'), { textContent: 'Salvar' }), cancelar);
-  form.onsubmit = e => {
-    e.preventDefault();
-    alterarCategoria('updateCategory', { id: cat.id, nome: campo.value });
-  };
-  setTimeout(() => campo.select());
-  return form;
-}
-
-/** Grava a mudança e recarrega categorias e lançamentos. Devolve se a gravação deu certo. */
-async function alterarCategoria(action, item) {
-  const travar = sim => { for (const b of $('#categorias').querySelectorAll('button')) b.disabled = sim; };
-  let gravou = false;
-  $('#erroCategorias').textContent = '';
-  travar(true);
-  try {
-    await api(action, { item });
-    gravou = true;
-    await carregarCategorias();
-    carregar();
-  } catch (err) {
-    $('#erroCategorias').textContent = (gravou ? 'Categoria salva, mas a lista não foi atualizada. ' : '') + err.message;
-  } finally { travar(false); }
-  return gravou;
-}
-
-$('#novaCategoria').addEventListener('submit', async e => {
-  e.preventDefault();
-  const form = e.target;
-  if (await alterarCategoria('addCategory', Object.fromEntries(new FormData(form)))) form.elements.nome.value = '';
+  ],
+  rotulo: cat => (cat.arquivada ? `${cat.nome} (${cat.tipo || 'sem tipo'})` : cat.nome),
 });
-$('#btnCategorias').onclick = () => { $('#erroCategorias').textContent = ''; renderCategorias(); $('#categorias').showModal(); };
-$('#fecharCategorias').onclick = () => $('#categorias').close();
+
+// ---------- contas ----------
+/** Oferece as contas ativas e, na edição, a conta atual do `lancamento`, mesmo arquivada. */
+function preencherContas(select, lancamento) {
+  const atual = lancamento?.contaId;
+  const opcoes = contas.filter(c => c.id && (!c.arquivada || c.id === atual));
+  if (atual && !opcoes.some(c => c.id === atual)) opcoes.push({ id: atual, nome: lancamento.conta });
+  const escolhida = select.value || atual;
+  select.replaceChildren(new Option('Conta…', ''), ...opcoes.map(c => new Option(c.nome, c.id)));
+  select.value = opcoes.some(c => c.id === escolhida) ? escolhida : '';
+}
+
+const lerContas = () => api('accounts', { incluirArquivadas: true });
+
+const cadastroContas = criarCadastro({
+  dialogo: $('#contas'),
+  abrir: $('#btnContas'),
+  nomeDoItem: 'Conta',
+  acoes: { cadastrar: 'addAccount', alterar: 'updateAccount' },
+  recarregar: async () => { atualizarContas(await lerContas()); cadastroContas.render(); },
+  grupos: () => [
+    ['Ativas', contas.filter(c => !c.arquivada)],
+    ['Arquivadas', contas.filter(c => c.arquivada)],
+  ],
+  rotulo: conta => conta.nome,
+  detalhe: textoSaldo,
+});
+
+// ---------- janela de cadastro (categorias e contas) ----------
+/**
+ * Liga uma janela que cadastra, renomeia, arquiva e reativa itens com { id, nome, arquivada }.
+ * `grupos()` devolve [título, itens]; `detalhe(item)`, opcional, é um texto ao lado do nome.
+ */
+function criarCadastro({ dialogo, abrir, nomeDoItem, acoes, recarregar, grupos, rotulo, detalhe }) {
+  const erro = dialogo.querySelector('.erro');
+
+  function render() {
+    dialogo.querySelector('.itens').replaceChildren(...grupos().filter(([, itens]) => itens.length).flatMap(([titulo, itens]) => {
+      const h3 = Object.assign(document.createElement('h3'), { textContent: titulo });
+      const ul = document.createElement('ul');
+      ul.append(...itens.map(linha));
+      return [h3, ul];
+    }));
+  }
+
+  function linha(item) {
+    const li = document.createElement('li');
+    li.append(Object.assign(document.createElement('span'), { textContent: rotulo(item) }));
+    if (detalhe) li.append(Object.assign(document.createElement('span'), { textContent: detalhe(item), className: 'saldo' }));
+    const acao = item.arquivada ? 'Reativar' : 'Arquivar';
+    li.append(
+      botao('Renomear', `Renomear ${item.nome}`, () => li.replaceChildren(formRenomear(item, li))),
+      botao(acao, `${acao} ${item.nome}`, () => gravar(acoes.alterar, { id: item.id, arquivada: !item.arquivada })));
+    return li;
+  }
+
+  function formRenomear(item, li) {
+    const form = document.createElement('form');
+    const campo = Object.assign(document.createElement('input'), { value: item.nome, required: true });
+    campo.setAttribute('aria-label', `Novo nome de ${item.nome}`);
+    const cancelar = botao('Cancelar', 'Cancelar', () => li.replaceWith(linha(item)));
+    cancelar.type = 'button';
+    form.append(campo, Object.assign(document.createElement('button'), { textContent: 'Salvar' }), cancelar);
+    form.onsubmit = e => {
+      e.preventDefault();
+      gravar(acoes.alterar, { id: item.id, nome: campo.value });
+    };
+    setTimeout(() => campo.select());
+    return form;
+  }
+
+  /** Grava a mudança e recarrega os itens e os lançamentos. Devolve se a gravação deu certo. */
+  async function gravar(action, item) {
+    const travar = sim => { for (const b of dialogo.querySelectorAll('button')) b.disabled = sim; };
+    let gravou = false;
+    erro.textContent = '';
+    travar(true);
+    try {
+      await api(action, { item });
+      gravou = true;
+      await recarregar();
+      carregar();
+    } catch (err) {
+      erro.textContent = (gravou ? `${nomeDoItem} salva, mas a lista não foi atualizada. ` : '') + err.message;
+    } finally { travar(false); }
+    return gravou;
+  }
+
+  dialogo.querySelector('form.novo').addEventListener('submit', async e => {
+    e.preventDefault();
+    const form = e.target;
+    if (await gravar(acoes.cadastrar, Object.fromEntries(new FormData(form)))) form.elements.nome.value = '';
+  });
+  abrir.onclick = () => { erro.textContent = ''; render(); dialogo.showModal(); };
+  dialogo.querySelector('.fechar').onclick = () => dialogo.close();
+  // Não redesenha durante um renomear, que perderia o texto digitado.
+  const atualizar = () => { if (!dialogo.querySelector('.itens form')) render(); };
+  return { render, atualizar };
+}
+
+const iniciarCategorias = () => carregarCategorias().catch(e => mostrarErro(e.message));
 
 formNovo.addEventListener('submit', async e => {
   e.preventDefault();
