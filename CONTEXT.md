@@ -29,19 +29,22 @@ _Avoid_: entrada, ganho
 _Avoid_: saída, gasto
 
 **Conta**:
-Onde o dinheiro de um **Lançamento** entra ou sai (ex.: um banco, uma carteira).
+Onde o dinheiro de um **Lançamento** entra ou sai (ex.: um banco, uma carteira, um cartão de crédito). Vem de uma lista fixa cadastrada pelo **Usuário**.
 _Avoid_: carteira (como termo genérico)
+
+**Transferência**:
+Movimentação de dinheiro entre duas **Contas** do mesmo **Usuário** (ex.: pagar a fatura). Nunca conta como **Receita** nem como **Despesa**.
 
 ### Planejamento
 
 **Categoria**:
-Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ser uma **Subcategoria** de outra categoria.
+Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ter **Subcategorias**, em no máximo dois níveis.
 
 **Subcategoria**:
 **Categoria** que fica dentro de outra (ex.: Mercado dentro de Alimentação). Herda o tipo da categoria-mãe.
 
 **Orçamento**:
-Valor que o **Usuário** planeja gastar por mês numa **Categoria** de **Despesa**. O mesmo valor vale para todos os meses.
+Valor que o **Usuário** planeja gastar por mês numa **Categoria** de **Despesa** de primeiro nível, somando suas **Subcategorias**. O mesmo valor vale para todos os meses.
 _Avoid_: meta, limite (limite é outra coisa)
 
 **Limite do mês**:
@@ -49,7 +52,7 @@ Valor que o **Usuário** preenche como teto para o total de **Despesas** do mês
 _Avoid_: orçamento total
 
 **Recorrência**:
-Regra para repetir um **Lançamento** periodicamente, com valor próprio que o **Usuário** pode editar a qualquer momento. Só existe para **Categorias** de valor estável, como assinatura e empréstimo.
+Regra mensal ou anual que gera **Lançamentos** sozinha, inclusive os atrasados, com valor próprio que o **Usuário** pode editar a qualquer momento (vale dali em diante). Só existe para **Categorias** marcadas pelo **Usuário** como permitindo recorrência, como assinatura e empréstimo.
 _Avoid_: lançamento recorrente, conta fixa
 
 ### Indicadores
