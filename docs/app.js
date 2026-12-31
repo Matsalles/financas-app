@@ -87,7 +87,7 @@ function botao(texto, titulo, onclick) {
 async function excluir(it) {
   if (!confirm(`Excluir "${it.descricao}" (${brl(it.valor)})?`)) return;
   status('Excluindo…');
-  try { await api('delete', { id: it.id }); carregar('Lançamento excluído, mas a lista não foi atualizada. '); }
+  try { await api('delete', { id: it.id }); carregar('Lançamento excluído, mas a tela não foi toda atualizada. '); }
   catch (err) { mostrarErro(err.message); }
 }
 
@@ -120,7 +120,7 @@ formEditar.addEventListener('submit', async e => {
   try {
     await api('update', { item });
     $('#editar').close();
-    carregar('Lançamento salvo, mas a lista não foi atualizada. ');
+    carregar('Lançamento salvo, mas a tela não foi toda atualizada. ');
   } catch (err) {
     if ($('#editar').open) $('#erroEditar').textContent = err.message;
     else mostrarErro(err.message);
