@@ -35,15 +35,22 @@ _Avoid_: carteira (como termo genérico)
 ### Planejamento
 
 **Categoria**:
-Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**.
+Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ser uma **Subcategoria** de outra categoria.
+
+**Subcategoria**:
+**Categoria** que fica dentro de outra (ex.: Mercado dentro de Alimentação). Herda o tipo da categoria-mãe.
 
 **Orçamento**:
 Valor que o **Usuário** planeja gastar por mês numa **Categoria** de **Despesa**. O mesmo valor vale para todos os meses.
 _Avoid_: meta, limite (limite é outra coisa)
 
 **Limite do mês**:
-Teto para o total de **Despesas** do mês, independente de categoria.
+Valor que o **Usuário** preenche como teto para o total de **Despesas** do mês, independente de categoria. Serve para acompanhar a evolução dos gastos ao longo do mês. Não é a soma dos **Orçamentos**.
 _Avoid_: orçamento total
+
+**Recorrência**:
+Regra para repetir um **Lançamento** periodicamente, com valor próprio que o **Usuário** pode editar a qualquer momento. Só existe para **Categorias** de valor estável, como assinatura e empréstimo.
+_Avoid_: lançamento recorrente, conta fixa
 
 ### Indicadores
 
@@ -64,6 +71,8 @@ Comparação, por **Categoria** e mês, entre o **Orçamento** e a soma das **De
 - Um **Lançamento** pertence a exatamente uma **Categoria** e a uma **Conta**.
 - Uma **Categoria** de **Despesa** tem no máximo um **Orçamento**.
 - O **Limite do mês** é um só por **Usuário** e não é a soma dos **Orçamentos**.
+- Uma **Subcategoria** tem exatamente uma categoria-mãe.
+- Uma **Recorrência** pertence a uma **Categoria** que a permite.
 
 ## Flagged ambiguities
 
