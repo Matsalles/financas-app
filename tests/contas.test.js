@@ -1,24 +1,8 @@
 const { test, describe, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { criarApi } = require('./planilha-simulada');
+const { usarPlanilha, chamarOk, recusa, celulas } = require('./apoio');
 
-const TOKEN = 'token-de-teste';
-
-let chamar;
-const usarPlanilha = (abas, colunas) => {
-  const enviar = criarApi({ token: TOKEN, abas, colunas });
-  chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
-  chamar.celulas = enviar.celulas;
-};
 beforeEach(() => usarPlanilha({}));
-
-function chamarOk(action, dados) {
-  const resposta = chamar(action, dados);
-  assert.equal(resposta.ok, true, resposta.error);
-  return resposta.data;
-}
-const recusa = (action, dados, erro) =>
-  assert.deepEqual(chamar(action, dados), { ok: false, error: erro });
 
 const cadastrar = nome => chamarOk('addAccount', { item: { nome } });
 const alterar = item => chamarOk('updateAccount', { item });
@@ -31,8 +15,8 @@ describe('cadastrar conta', () => {
     const cartao = cadastrar('Cartão de crédito');
     assert.ok(banco.id);
     assert.deepEqual(contas(), [
-      { nome: 'Banco', id: banco.id, arquivada: false },
-      { nome: 'Cartão de crédito', id: cartao.id, arquivada: false },
+      { nome: 'Banco', id: banco.id, arquivada: false, saldo: 0 },
+      { nome: 'Cartão de crédito', id: cartao.id, arquivada: false, saldo: 0 },
     ]);
   });
 
@@ -118,7 +102,7 @@ describe('conta do lançamento', () => {
     lancar({ conta: 'Carteira' });
     alterar({ id, nome: 'Banco Azul' });
     assert.deepEqual(listar().map(l => l.conta), ['Banco Azul', 'Carteira']);
-    const [cabecalho, ...linhas] = chamar.celulas('Lancamentos');
+    const [cabecalho, ...linhas] = celulas('Lancamentos');
     assert.deepEqual(linhas.map(l => l[cabecalho.indexOf('conta')]), ['Banco Azul', 'Carteira']);
   });
 
@@ -148,7 +132,7 @@ describe('migrar planilha sem contas cadastradas', () => {
     Categorias: [CAT, ['Mercado', 'despesa', '', 'cat-1', false]],
   });
   const coluna = titulo => {
-    const [cabecalho, ...linhas] = chamar.celulas('Lancamentos');
+    const [cabecalho, ...linhas] = celulas('Lancamentos');
     return linhas.map(l => l[cabecalho.indexOf(titulo)]);
   };
 
@@ -182,7 +166,7 @@ describe('migrar planilha sem contas cadastradas', () => {
 
   test('migra uma vez só: novas chamadas não mudam a planilha', () => {
     usarPlanilha(anterior());
-    const foto = () => ['Lancamentos', 'Categorias', 'Contas'].map(chamar.celulas);
+    const foto = () => ['Lancamentos', 'Categorias', 'Contas'].map(celulas);
     listar();
     const antes = foto();
     listar();
@@ -202,17 +186,28 @@ describe('migrar planilha sem contas cadastradas', () => {
     assert.equal(listar()[0].contaId, carteira.id);
   });
 
+  test('usa uma aba "Contas" que o Usuário deixou vazia', () => {
+    usarPlanilha({ ...anterior(), Contas: [] });
+    assert.deepEqual(nomes(), ['Banco', 'Carteira']);
+    assert.deepEqual(celulas('Contas')[0].slice(0, 3), CONTA);
+  });
+
+  test('aba "Contas" com menos colunas também é recusada com mensagem clara', () => {
+    usarPlanilha({ Contas: [['minha lista']] }, { Contas: 1 });
+    recusa('list', {}, 'a aba "Contas" já existe com outro conteúdo; renomeie-a na planilha');
+  });
+
   test('não mexe numa aba "Contas" que o Usuário já tinha com outro conteúdo', () => {
     const minhas = [['Conta de luz', 'Vencimento', 'Valor'], ['Enel', 'dia 10', 200]];
     usarPlanilha({ ...anterior(), Contas: minhas });
     recusa('list', {}, 'a aba "Contas" já existe com outro conteúdo; renomeie-a na planilha');
-    assert.deepEqual(chamar.celulas('Contas').map(l => l.slice(0, 3)), minhas);
-    assert.deepEqual(chamar.celulas('Lancamentos')[0].slice(0, 10), anterior().Lancamentos[0]);
+    assert.deepEqual(celulas('Contas').map(l => l.slice(0, 3)), minhas);
+    assert.deepEqual(celulas('Lancamentos')[0].slice(0, 10), anterior().Lancamentos[0]);
   });
 });
 
 describe('Saldo de cada conta', () => {
-  const saldos = () => chamarOk('accountBalances').map(c => [c.nome, c.saldo]);
+  const saldos = () => contas({ incluirArquivadas: true }).map(c => [c.nome, c.saldo]);
 
   test('soma Receitas e subtrai Despesas de todos os meses', () => {
     cadastrar('Banco');
@@ -248,19 +243,22 @@ describe('Saldo de cada conta', () => {
     const antes = listar();
     alterar({ id, arquivada: true });
     assert.deepEqual(listar(), antes);
-    assert.deepEqual(chamarOk('accountBalances'), [{ nome: 'Banco', id, arquivada: true, saldo: -100 }]);
+    assert.deepEqual(contas({ incluirArquivadas: true }), [{ nome: 'Banco', id, arquivada: true, saldo: -100 }]);
     alterar({ id, nome: 'Banco Azul' });
     assert.deepEqual(saldos(), [['Banco Azul', -100]]);
   });
 
-  test('valor inválido digitado na planilha é apontado, sem impedir a lista de contas', () => {
+  test('lançamento inválido na planilha é apontado só na conta dele', () => {
     usarPlanilha({
       Lancamentos: [
         ['id', 'data', 'descricao', 'categoria', 'tipo', 'valor', 'conta', 'criadoEm'],
         ['1', '2026-03-31', 'Mercado', '', 'despesa', 'R$ 150', 'Banco', ''],
+        ['2', '2026-03-31', 'Café', '', 'despesa', 5, 'Carteira', ''],
       ],
     });
-    recusa('accountBalances', {}, 'lançamento "Mercado" (2026-03-31): valor inválido');
-    assert.deepEqual(nomes(), ['Banco']);
+    assert.deepEqual(contas().map(({ nome, saldo, erro }) => ({ nome, saldo, erro })), [
+      { nome: 'Banco', saldo: null, erro: 'lançamento "Mercado" (2026-03-31): valor inválido' },
+      { nome: 'Carteira', saldo: -5, erro: undefined },
+    ]);
   });
 });

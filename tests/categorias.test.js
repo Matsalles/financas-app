@@ -1,27 +1,11 @@
 const { test, describe, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { criarApi } = require('./planilha-simulada');
+const { usarPlanilha, chamarOk, recusa, celulas } = require('./apoio');
 
-const TOKEN = 'token-de-teste';
-
-let chamar;
-const usarPlanilha = (abas, colunas) => {
-  const enviar = criarApi({ token: TOKEN, abas, colunas });
-  chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
-  chamar.celulas = enviar.celulas;
-};
 beforeEach(() => {
   usarPlanilha({});
   chamarOk('addAccount', { item: { nome: 'Banco' } });
 });
-
-function chamarOk(action, dados) {
-  const resposta = chamar(action, dados);
-  assert.equal(resposta.ok, true, resposta.error);
-  return resposta.data;
-}
-const recusa = (action, dados, erro) =>
-  assert.deepEqual(chamar(action, dados), { ok: false, error: erro });
 
 const cadastrar = (nome, tipo = 'despesa') => chamarOk('addCategory', { item: { nome, tipo } });
 const alterar = item => chamarOk('updateCategory', { item });
@@ -82,7 +66,7 @@ describe('renomear categoria', () => {
     lancar({ categoriaId: id });
     lancar({ descricao: 'Avulso' });
     alterar({ id, nome: 'Supermercado' });
-    assert.deepEqual(chamar.celulas('Lancamentos').slice(1).map(l => l[3]), ['Supermercado', '']);
+    assert.deepEqual(celulas('Lancamentos').slice(1).map(l => l[3]), ['Supermercado', '']);
   });
 
   test('recusa nome de outra categoria do mesmo tipo e id inexistente', () => {
@@ -211,7 +195,7 @@ describe('migrar planilha no formato antigo', () => {
   test('preserva colunas que o Usuário acrescentou', () => {
     listar();
     const coluna = (aba, titulo) => {
-      const [cabecalho, ...linhas] = chamar.celulas(aba);
+      const [cabecalho, ...linhas] = celulas(aba);
       return linhas.map(l => l[cabecalho.indexOf(titulo)]);
     };
     assert.deepEqual(coluna('Lancamentos', 'minha coluna'), ['nota 1', '', 'nota 3', '']);
@@ -220,7 +204,7 @@ describe('migrar planilha no formato antigo', () => {
 
   test('migra uma vez só: novas chamadas não mudam a planilha', () => {
     listar();
-    const foto = () => [chamar.celulas('Lancamentos'), chamar.celulas('Categorias')];
+    const foto = () => [celulas('Lancamentos'), celulas('Categorias')];
     const antes = foto();
     listar();
     categorias();

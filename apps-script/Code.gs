@@ -34,19 +34,18 @@ function doPost(e) {
 
 function executar_(req) {
   switch (req.action) {
-    case 'list':            return listTx_(req.mes);
-    case 'summary':         return summary_(req.mes);
-    case 'add':             return addTx_(req.item);
-    case 'update':          return updateTx_(req.item);
-    case 'delete':          return deleteTx_(req.id);
-    case 'categories':      return listCat_(req.incluirArquivadas);
-    case 'addCategory':     return addCat_(req.item);
-    case 'updateCategory':  return updateCat_(req.item);
-    case 'accounts':        return listContas_(req.incluirArquivadas);
-    case 'accountBalances': return saldos_();
-    case 'addAccount':      return addConta_(req.item);
-    case 'updateAccount':   return updateConta_(req.item);
-    default:                throw 'acao desconhecida';
+    case 'list':           return listTx_(req.mes);
+    case 'summary':        return summary_(req.mes);
+    case 'add':            return addTx_(req.item);
+    case 'update':         return updateTx_(req.item);
+    case 'delete':         return deleteTx_(req.id);
+    case 'categories':     return listCat_(req.incluirArquivadas);
+    case 'addCategory':    return addCat_(req.item);
+    case 'updateCategory': return updateCat_(req.item);
+    case 'accounts':       return listContas_(req.incluirArquivadas);
+    case 'addAccount':     return addConta_(req.item);
+    case 'updateAccount':  return updateConta_(req.item);
+    default:               throw 'acao desconhecida';
   }
 }
 
@@ -132,13 +131,13 @@ function listCat_(incluirArquivadas) {
 function addCat_(item) {
   if (!item) throw 'item ausente';
   if (!TIPOS.includes(item.tipo)) throw 'tipo deve ser receita ou despesa';
-  const nome = nomeLivre_(readCats_(), item.nome, item.tipo);
+  const nome = nomeLivreDeCategoria_(readCats_(), item.nome, item.tipo);
   return gravarCategoriaNova_(nome, item.tipo);
 }
 
 /** Renomeia (nome) e/ou arquiva e reativa (arquivada). O tipo não muda. */
 function updateCat_(item) {
-  return updateCadastro_(SHEET_CAT, CAT_HEADERS, 'categoria', readCats_(), item, nomeLivre_);
+  return updateCadastro_(SHEET_CAT, CAT_HEADERS, 'categoria', readCats_(), item, nomeLivreDeCategoria_);
 }
 
 /**
@@ -196,7 +195,7 @@ function gravarCategoriaNova_(nome, tipo) {
   return cat;
 }
 
-function nomeLivre_(outras, nome, tipo) {
+function nomeLivreDeCategoria_(outras, nome, tipo) {
   const limpo = String(nome ?? '').trim();
   if (!limpo) throw 'nome da categoria ausente';
   if (semCategoria_(limpo)) throw `"${SEM_CATEGORIA}" é um nome reservado`;
@@ -216,25 +215,29 @@ const acharCategoria_ = (cats, nome, tipo) =>
   cats.find(c => chave_(c.nome) === chave_(nome) && c.tipo === tipo);
 
 // ---------- contas ----------
+/**
+ * Contas com o Saldo: Receitas menos Despesas de todos os meses. Um Lançamento inválido na planilha
+ * deixa só a Conta dele sem Saldo (null), com o motivo em `erro`.
+ */
 function listContas_(incluirArquivadas) {
-  return readContas_().filter(c => c.nome && (incluirArquivadas || !c.arquivada));
-}
-
-/** Todas as Contas, inclusive arquivadas, com o Saldo: Receitas menos Despesas de todos os meses. */
-function saldos_() {
   const lancamentos = listTx_();
-  return listContas_(true).map(c =>
-    ({ ...c, saldo: totais_(lancamentos.filter(tx => tx.contaId === c.id)).resultado }));
+  return readContas_().filter(c => c.nome && (incluirArquivadas || !c.arquivada)).map(c => {
+    try {
+      return { ...c, saldo: totais_(lancamentos.filter(tx => tx.contaId === c.id)).resultado };
+    } catch (erro) {
+      return { ...c, saldo: null, erro: String(erro) };
+    }
+  });
 }
 
 function addConta_(item) {
   if (!item) throw 'item ausente';
-  return gravarContaNova_(nomeDeContaLivre_(readContas_(), item.nome));
+  return gravarContaNova_(nomeLivreDeConta_(readContas_(), item.nome));
 }
 
 /** Renomeia (nome) e/ou arquiva e reativa (arquivada). */
 function updateConta_(item) {
-  return updateCadastro_(SHEET_CONTA, CONTA_HEADERS, 'conta', readContas_(), item, nomeDeContaLivre_);
+  return updateCadastro_(SHEET_CONTA, CONTA_HEADERS, 'conta', readContas_(), item, nomeLivreDeConta_);
 }
 
 /**
@@ -258,7 +261,7 @@ function gravarContaNova_(nome) {
   return conta;
 }
 
-function nomeDeContaLivre_(outras, nome) {
+function nomeLivreDeConta_(outras, nome) {
   const limpo = String(nome ?? '').trim();
   if (!limpo) throw 'nome da conta ausente';
   if (acharConta_(outras, limpo)) throw 'já existe uma conta com esse nome';
@@ -289,7 +292,10 @@ function prepararPlanilha_() {
 
 /** O Usuário pode já ter uma aba "Contas" dele, criada antes de o app usar esse nome. */
 function conferirAbaContas_() {
-  const cabecalho = ensureSheet_(SHEET_CONTA, CONTA_HEADERS).getRange(1, 1, 1, CONTA_HEADERS.length).getValues()[0];
+  const sh = ensureSheet_(SHEET_CONTA, CONTA_HEADERS);
+  if (!sh.getLastRow()) sh.appendRow(CONTA_HEADERS); // aba vazia: pode ser usada
+  const largura = Math.min(sh.getMaxColumns(), CONTA_HEADERS.length);
+  const cabecalho = sh.getRange(1, 1, 1, largura).getValues()[0];
   if (CONTA_HEADERS.some((h, i) => chave_(cabecalho[i]) !== chave_(h))) {
     throw `a aba "${SHEET_CONTA}" já existe com outro conteúdo; renomeie-a na planilha`;
   }
@@ -347,11 +353,11 @@ function completarIds_(aba, headers, itens) {
 /** Insere as colunas `novas` no lugar delas, empurrando as que o Usuário tiver criado ali. */
 function acrescentarColunas_(name, headers, novas) {
   const sh = ensureSheet_(name, headers);
-  const antigas = headers.indexOf(novas[0]);
-  const temColuna = sh.getMaxColumns() > antigas; // colunas vazias podem ter sido apagadas
-  if (temColuna && chave_(sh.getRange(1, antigas + 1, 1, 1).getValues()[0][0]) === chave_(novas[0])) return;
-  sh.insertColumnsAfter(antigas, novas.length);
-  sh.getRange(1, antigas + 1, 1, novas.length).setValues([novas]).setFontWeight('bold');
+  const antes = headers.indexOf(novas[0]); // quantas colunas ficam à esquerda
+  const temColuna = sh.getMaxColumns() > antes; // colunas vazias podem ter sido apagadas
+  if (temColuna && chave_(sh.getRange(1, antes + 1, 1, 1).getValues()[0][0]) === chave_(novas[0])) return;
+  sh.insertColumnsAfter(antes, novas.length);
+  sh.getRange(1, antes + 1, 1, novas.length).setValues([novas]).setFontWeight('bold');
 }
 
 function gravarColuna_(name, headers, coluna, valores) {

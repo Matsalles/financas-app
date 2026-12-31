@@ -22,8 +22,8 @@ completa na próxima chamada e cadastra a categoria se ela não existir. Para tr
 mão, mude o nome e apague o `categoriaId`. `arquivada` é VERDADEIRO ou FALSO.
 A Conta funciona do mesmo jeito, com `conta` e `contaId`. Pelo app ela é obrigatória; um lançamento
 da planilha sem conta é aceito, aparece como "Sem conta" e não entra em nenhum Saldo.
-Lançamento com valor vazio ou data que não existe faz o resumo daquele mês e os Saldos
-mostrarem um erro que o identifica.
+Lançamento com valor vazio ou data que não existe faz o resumo daquele mês e o Saldo
+da conta dele mostrarem um erro que o identifica.
 
 ### Saldo por conta
 O Saldo é a soma das Receitas menos as Despesas da conta em todos os meses, inclusive com data

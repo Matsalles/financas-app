@@ -26,7 +26,7 @@ async function api(action, payload = {}) {
   return json.data;
 }
 
-let contas = []; // inclui as arquivadas; `saldo` só existe quando a API conseguiu calculá-lo
+let contas = []; // inclui as arquivadas; `saldo` é null quando não deu para calcular
 
 const status = msg => ($('#status').textContent = msg || '');
 function mostrarErro(msg) {
@@ -35,12 +35,14 @@ function mostrarErro(msg) {
 }
 
 // avisoSeFalhar: o que já deu certo antes de recarregar, para a falha da lista não parecer falha da operação.
+let ultimaCarga = 0;
 async function carregar(avisoSeFalhar = '') {
+  const carga = ++ultimaCarga;
   status('Carregando…');
   const mes = ($('#mes').value ||= mesAtual()); // o campo pode ser limpo; o resumo exige um mês
-  const [lista, resumo, saldos] = await Promise.allSettled(
-    [api('list', { mes }), api('summary', { mes }), api('accountBalances')]);
-  if (mes !== $('#mes').value) return; // trocou de mês enquanto carregava
+  const [lista, resumo, lidas] = await Promise.allSettled(
+    [api('list', { mes }), api('summary', { mes }), lerContas()]);
+  if (carga !== ultimaCarga) return; // outra carga, mais nova, começou no meio (troca de mês, gravação)
   if (lista.value?.some(it => !('contaId' in it))) { // a API antiga perderia a conta ao editar
     mostrarErro(API_ANTIGA);
     return;
@@ -49,8 +51,14 @@ async function carregar(avisoSeFalhar = '') {
     renderLista(lista.value.sort((a, b) => b.data.localeCompare(a.data)));
   }
   renderResumo(resumo.value);
-  renderSaldos(saldos.value);
-  const erro = lista.reason ?? resumo.reason ?? saldos.reason;
+  if (lidas.value) atualizarContas(lidas.value);
+  else {
+    contas = contas.map(c => ({ ...c, saldo: null })); // "–" em vez de saldos desatualizados
+    renderContas();
+  }
+  const contaComErro = lidas.value?.find(c => c.erro);
+  const erro = lista.reason ?? resumo.reason ?? lidas.reason
+    ?? (contaComErro && new Error(`Saldo de ${contaComErro.nome}: ${contaComErro.erro}`));
   if (erro) mostrarErro(avisoSeFalhar + erro.message); else status('');
 }
 
@@ -65,15 +73,6 @@ function renderResumo(resumo) {
     ? '1 lançamento deste mês está sem categoria.' : `${n} lançamentos deste mês estão sem categoria.`;
 }
 
-/** Sem saldos (a chamada falhou), mostra "–" em vez de saldos desatualizados. */
-function renderSaldos(saldos) {
-  if (saldos) atualizarContas(saldos);
-  else {
-    contas = contas.map(({ saldo, ...conta }) => conta);
-    renderContas();
-  }
-}
-
 function atualizarContas(novas) {
   contas = novas;
   renderContas();
@@ -82,6 +81,7 @@ function atualizarContas(novas) {
 
 function renderContas() {
   preencherContas(formNovo.elements.contaId);
+  if ($('#editar').open) preencherContas(formEditar.elements.contaId, emEdicao);
   cadastroContas.atualizar();
   $('#listaSaldos').replaceChildren(...contas.filter(c => !c.arquivada).map(c => {
     const li = document.createElement('li');
@@ -90,7 +90,7 @@ function renderContas() {
     return li;
   }));
 }
-const textoSaldo = conta => ('saldo' in conta ? brl(conta.saldo) : '–');
+const textoSaldo = conta => (conta.saldo == null ? '–' : brl(conta.saldo));
 
 function renderLista(itens) {
   $('#lista').replaceChildren(...itens.map(it => {
@@ -123,7 +123,7 @@ async function excluir(it) {
 }
 
 const formEditar = $('#formEditar');
-let idEmEdicao;
+let emEdicao; // o Lançamento aberto na janela
 let salvando = false;
 
 function setSalvando(valor) {
@@ -132,7 +132,7 @@ function setSalvando(valor) {
 }
 
 function abrirEdicao(it) {
-  idEmEdicao = it.id;
+  emEdicao = it;
   const { tipo, categoriaId, contaId } = formEditar.elements;
   tipo.onchange = () => preencherCategorias(categoriaId, tipo.value, it);
   categoriaId.value = ''; // não herda a escolha da edição anterior
@@ -147,7 +147,7 @@ function abrirEdicao(it) {
 formEditar.addEventListener('submit', async e => {
   e.preventDefault();
   if (salvando) return;
-  const item = { ...Object.fromEntries(new FormData(formEditar)), id: idEmEdicao };
+  const item = { ...Object.fromEntries(new FormData(formEditar)), id: emEdicao.id };
   setSalvando(true);
   $('#erroEditar').textContent = '';
   try {
@@ -217,20 +217,14 @@ function preencherContas(select, lancamento) {
   select.value = opcoes.some(c => c.id === escolhida) ? escolhida : '';
 }
 
-async function carregarContas() {
-  // Não traz o saldo, que depende de todos os lançamentos estarem válidos; quem o traz é carregar().
-  const lidas = await api('accounts', { incluirArquivadas: true });
-  const saldos = new Map(contas.map(c => [c.id, c])); // depois da espera: carregar() pode ter terminado antes
-  atualizarContas(lidas.map(c => ({ ...saldos.get(c.id), ...c })));
-  cadastroContas.render();
-}
+const lerContas = () => api('accounts', { incluirArquivadas: true });
 
 const cadastroContas = criarCadastro({
   dialogo: $('#contas'),
   abrir: $('#btnContas'),
   nomeDoItem: 'Conta',
   acoes: { cadastrar: 'addAccount', alterar: 'updateAccount' },
-  recarregar: carregarContas,
+  recarregar: async () => { atualizarContas(await lerContas()); cadastroContas.render(); },
   grupos: () => [
     ['Ativas', contas.filter(c => !c.arquivada)],
     ['Arquivadas', contas.filter(c => c.arquivada)],
@@ -311,7 +305,7 @@ function criarCadastro({ dialogo, abrir, nomeDoItem, acoes, recarregar, grupos, 
   return { render, atualizar };
 }
 
-const iniciarCadastros = () => Promise.all([carregarCategorias(), carregarContas()]).catch(e => mostrarErro(e.message));
+const iniciarCategorias = () => carregarCategorias().catch(e => mostrarErro(e.message));
 
 formNovo.addEventListener('submit', async e => {
   e.preventDefault();
@@ -330,7 +324,7 @@ $('#config').addEventListener('close', () => {
   if ($('#config').returnValue !== 'ok') return;
   localStorage.setItem('apiUrl', $('#cfgUrl').value.trim());
   localStorage.setItem('apiToken', $('#cfgToken').value.trim());
-  carregar(); iniciarCadastros();
+  carregar(); iniciarCategorias();
 });
 $('#mes').onchange = () => carregar();
 
@@ -339,4 +333,4 @@ function setHoje() { $('#novo [name=data]').value = new Date().toISOString().sli
 $('#mes').value = mesAtual();
 setHoje();
 carregar();
-iniciarCadastros();
+iniciarCategorias();
