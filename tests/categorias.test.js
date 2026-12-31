@@ -10,7 +10,10 @@ const usarPlanilha = (abas, colunas) => {
   chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
   chamar.celulas = enviar.celulas;
 };
-beforeEach(() => usarPlanilha({}));
+beforeEach(() => {
+  usarPlanilha({});
+  chamarOk('addAccount', { item: { nome: 'Banco' } });
+});
 
 function chamarOk(action, dados) {
   const resposta = chamar(action, dados);
@@ -135,7 +138,7 @@ describe('categoria do lançamento', () => {
 
   test('recusa categoria de outro tipo ou inexistente', () => {
     const { id } = cadastrar('Salário', 'receita');
-    const item = { data: '2026-03-10', descricao: 'X', tipo: 'despesa', valor: 1 };
+    const item = { data: '2026-03-10', descricao: 'X', tipo: 'despesa', valor: 1, conta: 'Banco' };
     recusa('add', { item: { ...item, categoriaId: id } }, 'a categoria é de outro tipo');
     recusa('add', { item: { ...item, categoriaId: 'nao-existe' } }, 'categoria não encontrada');
     assert.deepEqual(listar(), []);

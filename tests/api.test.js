@@ -17,6 +17,7 @@ let chamar; // ação já autenticada
 beforeEach(() => {
   enviar = criarApi({ token: TOKEN });
   chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
+  chamarOk('addAccount', { item: { nome: 'Banco' } });
 });
 
 function chamarOk(action, dados) {
@@ -86,7 +87,8 @@ describe('adicionar', () => {
     assert.notEqual(criado.id, outro.id);
     assert.ok(!isNaN(Date.parse(criado.criadoEm)));
     assert.deepEqual(listar()[0], {
-      ...mercado, id: criado.id, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId,
+      ...mercado, id: criado.id, criadoEm: criado.criadoEm,
+      categoriaId: criado.categoriaId, contaId: criado.contaId,
     });
   });
 
@@ -122,7 +124,7 @@ describe('editar', () => {
     assert.equal(resposta.id, criado.id);
     assert.equal(resposta.valor, 80);
     assert.deepEqual(listar(), [
-      { ...editado, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId }, outro,
+      { ...editado, criadoEm: criado.criadoEm, categoriaId: criado.categoriaId, contaId: criado.contaId }, outro,
     ]);
   });
 
@@ -135,13 +137,12 @@ describe('editar', () => {
     assert.equal(lancamento.valor, 99);
   });
 
-  test('permite trocar tipo e categoria e limpar campo opcional', () => {
+  test('permite trocar tipo e categoria', () => {
     const { id } = adicionar(mercado);
-    editar({ ...mercado, id, tipo: 'receita', categoria: 'Reembolso', conta: '' });
+    editar({ ...mercado, id, tipo: 'receita', categoria: 'Reembolso' });
     const [lancamento] = listar();
     assert.equal(lancamento.tipo, 'receita');
     assert.equal(lancamento.categoria, 'Reembolso');
-    assert.equal(lancamento.conta, '');
   });
 
   test('recusa id vazio e não altera nada', () => {
@@ -195,6 +196,7 @@ describe('fusos diferentes na planilha e no script', () => {
   ]) {
     test(`planilha em ${fusoPlanilha} e script em ${fusoScript}: a data e o mês não mudam`, () => {
       enviar = criarApi({ token: TOKEN, fusoPlanilha, fusoScript });
+      chamarOk('addAccount', { item: { nome: 'Banco' } });
       const { id } = adicionar(salario);
       assert.deepEqual(listar().map(l => l.data), ['2026-04-01']);
       assert.deepEqual(descricoes(listar('2026-04')), ['Salário']);
