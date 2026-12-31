@@ -12,8 +12,19 @@ Navegador (GitHub Pages, /docs)  --POST text/plain-->  Apps Script Web App  --> 
 ### Formato da planilha
 | Aba | Colunas |
 |---|---|
-| Lancamentos | id, data (AAAA-MM-DD), descricao, categoria, tipo (receita/despesa), valor, conta, criadoEm |
-| Categorias | nome, tipo, orcamentoMensal |
+| Lancamentos | id, data (AAAA-MM-DD), descricao, categoria, tipo (receita/despesa), valor, conta, criadoEm, categoriaId |
+| Categorias | nome, tipo, orcamentoMensal, id, arquivada |
+
+O vínculo entre Lançamento e Categoria é o `categoriaId`; o nome em `categoria` é só para leitura.
+Para lançar direto na planilha, escreva o nome da categoria e deixe `categoriaId` vazio: a API
+completa na próxima chamada e cadastra a categoria se ela não existir. Para trocar a categoria à
+mão, mude o nome e apague o `categoriaId`. `arquivada` é VERDADEIRO ou FALSO.
+
+### Atualizar uma planilha do formato antigo
+Faça uma cópia da planilha, cole o `Code.gs` atual e atualize a implantação. Na primeira chamada (ou
+ao rodar `setup`), a API acrescenta as colunas novas, dá um id a cada categoria, cadastra as que só
+existiam nos lançamentos e liga tudo. Nomes que só diferem em maiúsculas ou espaços nas pontas viram
+a mesma categoria. Nada é apagado, e colunas suas ao lado são preservadas.
 
 ## CORS
 O Apps Script não responde a `OPTIONS`, então requisições com preflight falham. Por isso
@@ -45,7 +56,7 @@ Requer Node.js 20 ou mais novo. Não precisa de `npm install`, planilha real nem
 npm test
 ```
 
-Os testes (`tests/api.test.js`) chamam a API por `doPost`, com uma planilha simulada em memória
+Os testes (`tests/*.test.js`) chamam a API por `doPost`, com uma planilha simulada em memória
 (`tests/planilha-simulada.js`), e conferem a resposta e os lançamentos resultantes. A simulação
 cobre só os serviços do Google que o `Code.gs` usa; ao usar um método novo, inclua-o nela.
 

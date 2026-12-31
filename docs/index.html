@@ -10,6 +10,7 @@
   <header>
     <h1>Finanças</h1>
     <input type="month" id="mes">
+    <button id="btnCategorias">Categorias</button>
     <button id="btnConfig" title="Configurações">⚙</button>
   </header>
 
@@ -28,8 +29,8 @@
       <h2 id="tituloEditar">Editar lançamento</h2>
       <label>Data<input name="data" type="date" required></label>
       <label>Descrição<input name="descricao" required></label>
-      <label>Categoria<input name="categoria" list="cats"></label>
       <label>Tipo<select name="tipo" required><option>despesa</option><option>receita</option></select></label>
+      <label>Categoria<select name="categoriaId"></select></label>
       <label>Valor<input name="valor" type="number" step="any" min="0" required></label>
       <label>Conta<input name="conta"></label>
       <p id="erroEditar" class="erro" role="alert"></p>
@@ -38,19 +39,31 @@
     </form>
   </dialog>
 
+  <dialog id="categorias" aria-labelledby="tituloCategorias">
+    <h2 id="tituloCategorias">Categorias</h2>
+    <form id="novaCategoria">
+      <input name="nome" placeholder="Nova categoria" aria-label="Nome da nova categoria" required>
+      <select name="tipo" aria-label="Tipo da nova categoria"><option>despesa</option><option>receita</option></select>
+      <button>Cadastrar</button>
+    </form>
+    <p id="erroCategorias" class="erro" role="alert"></p>
+    <div id="listaCategorias"></div>
+    <button id="fecharCategorias" type="button">Fechar</button>
+  </dialog>
+
   <main>
     <section id="resumo">
       <div><span>Receitas</span><strong id="totReceita">–</strong></div>
       <div><span>Despesas</span><strong id="totDespesa">–</strong></div>
       <div><span>Resultado do mês</span><strong id="totResultado">–</strong></div>
     </section>
+    <p id="avisoSemCategoria" class="aviso" hidden></p>
 
     <form id="novo">
       <input name="data" type="date" required>
       <input name="descricao" placeholder="Descrição" required>
-      <input name="categoria" placeholder="Categoria" list="cats">
-      <datalist id="cats"></datalist>
-      <select name="tipo"><option>despesa</option><option>receita</option></select>
+      <select name="tipo" aria-label="Tipo"><option>despesa</option><option>receita</option></select>
+      <select name="categoriaId" aria-label="Categoria"><option value="">Sem categoria</option></select>
       <input name="valor" type="number" step="0.01" min="0" placeholder="Valor" required>
       <input name="conta" placeholder="Conta">
       <button>Adicionar</button>

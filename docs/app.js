@@ -2,7 +2,9 @@ const $ = s => document.querySelector(s);
 const brl = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const cfg = () => ({ url: localStorage.getItem('apiUrl'), token: localStorage.getItem('apiToken') });
 
+const API_ANTIGA = 'A API está desatualizada. Cole o Code.gs atual no Apps Script e atualize a implantação.';
 const ERROS = {
+  'acao desconhecida': API_ANTIGA,
   unauthorized: 'Token inválido. Confira o token em Configurações (⚙).',
   'id não encontrado': 'Lançamento não encontrado na planilha. Ele pode ter sido excluído ou estar sem id.',
 };
@@ -36,6 +38,10 @@ async function carregar(avisoSeFalhar = '') {
   const mes = ($('#mes').value ||= mesAtual()); // o campo pode ser limpo; o resumo exige um mês
   const [lista, resumo] = await Promise.allSettled([api('list', { mes }), api('summary', { mes })]);
   if (mes !== $('#mes').value) return; // trocou de mês enquanto carregava
+  if (lista.value?.some(it => !('categoriaId' in it))) { // editar aqui apagaria a categoria
+    mostrarErro(API_ANTIGA);
+    return;
+  }
   if (lista.status === 'fulfilled') {
     renderLista(lista.value.sort((a, b) => b.data.localeCompare(a.data)));
   }
@@ -49,13 +55,17 @@ function renderResumo(resumo) {
   $('#totReceita').textContent = resumo ? brl(resumo.receitas) : '–';
   $('#totDespesa').textContent = resumo ? brl(resumo.despesas) : '–';
   $('#totResultado').textContent = resumo ? brl(resumo.resultado) : '–';
+  const n = resumo?.semCategoria;
+  $('#avisoSemCategoria').hidden = !n;
+  $('#avisoSemCategoria').textContent = n === 1
+    ? '1 lançamento deste mês está sem categoria.' : `${n} lançamentos deste mês estão sem categoria.`;
 }
 
 function renderLista(itens) {
   $('#lista').replaceChildren(...itens.map(it => {
     const tr = document.createElement('tr');
     tr.className = it.tipo;
-    for (const v of [it.data, it.descricao, it.categoria, it.conta, brl(it.valor)]) {
+    for (const v of [it.data, it.descricao, it.categoria || 'Sem categoria', it.conta, brl(it.valor)]) {
       const td = document.createElement('td'); td.textContent = v; tr.append(td); // textContent evita XSS
     }
     tr.lastChild.className = 'num';
@@ -92,6 +102,9 @@ function setSalvando(valor) {
 
 function abrirEdicao(it) {
   idEmEdicao = it.id;
+  const { tipo, categoriaId } = formEditar.elements;
+  tipo.onchange = () => preencherCategorias(categoriaId, tipo.value, it);
+  preencherCategorias(categoriaId, it.tipo, it);
   for (const campo of formEditar.querySelectorAll('[name]')) campo.value = it[campo.name];
   $('#erroEditar').textContent = '';
   $('#editar').showModal();
@@ -115,18 +128,106 @@ formEditar.addEventListener('submit', async e => {
 $('#cancelarEdicao').onclick = () => $('#editar').close();
 $('#editar').addEventListener('cancel', e => { if (salvando) e.preventDefault(); });
 
-async function carregarCategorias() {
-  try {
-    const cats = await api('categories');
-    $('#cats').replaceChildren(...cats.map(c => Object.assign(document.createElement('option'), { value: c.nome })));
-  } catch { /* opcional */ }
+// ---------- categorias ----------
+let categorias = []; // inclui as arquivadas
+const formNovo = $('#novo');
+
+/**
+ * Oferece "Sem categoria" e as categorias ativas do tipo, mantendo a escolha se ainda couber.
+ * `lancamento`, na edição, garante que a categoria atual apareça mesmo arquivada.
+ */
+function preencherCategorias(select, tipo, lancamento) {
+  const opcoes = categorias.filter(c => c.id && c.tipo === tipo && !c.arquivada);
+  if (lancamento?.categoriaId && lancamento.tipo === tipo && !opcoes.some(c => c.id === lancamento.categoriaId)) {
+    opcoes.push({ id: lancamento.categoriaId, nome: lancamento.categoria });
+  }
+  const escolhida = select.value;
+  select.replaceChildren(new Option('Sem categoria', ''), ...opcoes.map(c => new Option(c.nome, c.id)));
+  select.value = opcoes.some(c => c.id === escolhida) ? escolhida : '';
 }
+
+const atualizarNovo = () => preencherCategorias(formNovo.elements.categoriaId, formNovo.elements.tipo.value);
+formNovo.elements.tipo.onchange = atualizarNovo;
+
+async function carregarCategorias() {
+  categorias = await api('categories', { incluirArquivadas: true });
+  atualizarNovo();
+  renderCategorias();
+}
+const iniciarCategorias = () => carregarCategorias().catch(e => mostrarErro(e.message));
+
+function renderCategorias() {
+  const grupos = [
+    ['Despesas', categorias.filter(c => c.tipo === 'despesa' && !c.arquivada)],
+    ['Receitas', categorias.filter(c => c.tipo === 'receita' && !c.arquivada)],
+    ['Sem tipo (preencha na planilha)', categorias.filter(c => !['despesa', 'receita'].includes(c.tipo) && !c.arquivada)],
+    ['Arquivadas', categorias.filter(c => c.arquivada)],
+  ];
+  $('#listaCategorias').replaceChildren(...grupos.filter(([, cats]) => cats.length).flatMap(([titulo, cats]) => {
+    const h3 = Object.assign(document.createElement('h3'), { textContent: titulo });
+    const ul = document.createElement('ul');
+    ul.append(...cats.map(linhaCategoria));
+    return [h3, ul];
+  }));
+}
+
+function linhaCategoria(cat) {
+  const li = document.createElement('li');
+  const nome = document.createElement('span');
+  nome.textContent = cat.arquivada ? `${cat.nome} (${cat.tipo || 'sem tipo'})` : cat.nome;
+  const renomear = botao('Renomear', `Renomear ${cat.nome}`, () => li.replaceChildren(formRenomear(cat, li)));
+  const arquivar = cat.arquivada
+    ? botao('Reativar', `Reativar ${cat.nome}`, () => alterarCategoria('updateCategory', { id: cat.id, arquivada: false }))
+    : botao('Arquivar', `Arquivar ${cat.nome}`, () => alterarCategoria('updateCategory', { id: cat.id, arquivada: true }));
+  li.append(nome, renomear, arquivar);
+  return li;
+}
+
+function formRenomear(cat, li) {
+  const form = document.createElement('form');
+  const campo = Object.assign(document.createElement('input'), { value: cat.nome, required: true });
+  campo.setAttribute('aria-label', `Novo nome de ${cat.nome}`);
+  const cancelar = botao('Cancelar', 'Cancelar', () => li.replaceWith(linhaCategoria(cat)));
+  cancelar.type = 'button';
+  form.append(campo, Object.assign(document.createElement('button'), { textContent: 'Salvar' }), cancelar);
+  form.onsubmit = e => {
+    e.preventDefault();
+    alterarCategoria('updateCategory', { id: cat.id, nome: campo.value });
+  };
+  setTimeout(() => campo.select());
+  return form;
+}
+
+/** Grava a mudança e recarrega categorias e lançamentos. Devolve se a gravação deu certo. */
+async function alterarCategoria(action, item) {
+  const travar = sim => { for (const b of $('#categorias').querySelectorAll('button')) b.disabled = sim; };
+  let gravou = false;
+  $('#erroCategorias').textContent = '';
+  travar(true);
+  try {
+    await api(action, { item });
+    gravou = true;
+    await carregarCategorias();
+    carregar();
+  } catch (err) {
+    $('#erroCategorias').textContent = (gravou ? 'Categoria salva, mas a lista não foi atualizada. ' : '') + err.message;
+  } finally { travar(false); }
+  return gravou;
+}
+
+$('#novaCategoria').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target;
+  if (await alterarCategoria('addCategory', Object.fromEntries(new FormData(form)))) form.elements.nome.value = '';
+});
+$('#btnCategorias').onclick = () => { $('#erroCategorias').textContent = ''; renderCategorias(); $('#categorias').showModal(); };
+$('#fecharCategorias').onclick = () => $('#categorias').close();
 
 $('#novo').addEventListener('submit', async e => {
   e.preventDefault();
   const item = Object.fromEntries(new FormData(e.target));
   status('Salvando…');
-  try { await api('add', { item }); e.target.reset(); setHoje(); carregar(); }
+  try { await api('add', { item }); e.target.reset(); setHoje(); atualizarNovo(); carregar(); }
   catch (err) { status(err.message); }
 });
 
@@ -139,7 +240,7 @@ $('#config').addEventListener('close', () => {
   if ($('#config').returnValue !== 'ok') return;
   localStorage.setItem('apiUrl', $('#cfgUrl').value.trim());
   localStorage.setItem('apiToken', $('#cfgToken').value.trim());
-  carregar(); carregarCategorias();
+  carregar(); iniciarCategorias();
 });
 $('#mes').onchange = () => carregar();
 
@@ -148,4 +249,4 @@ function setHoje() { $('#novo [name=data]').value = new Date().toISOString().sli
 $('#mes').value = mesAtual();
 setHoje();
 carregar();
-carregarCategorias();
+iniciarCategorias();
