@@ -248,17 +248,26 @@ function gravarColuna_(name, headers, coluna, valores) {
 // ---------- utilitários ----------
 function validate_(it) {
   if (!it) throw 'item ausente';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(it.data || '')) throw 'data inválida (AAAA-MM-DD)';
+  if (!dataExiste_(it.data)) throw 'data inválida (AAAA-MM-DD)';
   if (!TIPOS.includes(it.tipo)) throw 'tipo deve ser receita ou despesa';
-  if (isNaN(Number(it.valor))) throw 'valor inválido';
+  // Number('') e Number(null) dão 0: sem esta checagem, valor vazio viraria 0.
+  if (String(it.valor ?? '').trim() === '' || isNaN(Number(it.valor))) throw 'valor inválido';
   it.valor = Number(it.valor);
+}
+
+/** 'AAAA-MM-DD' que existe no calendário: Date.UTC empurra 31/02 para março, e o texto deixa de bater. */
+function dataExiste_(data) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data || '')) return false;
+  const [ano, mes, dia] = data.split('-').map(Number);
+  return new Date(Date.UTC(ano, mes - 1, dia)).toISOString().slice(0, 10) === data;
 }
 
 function readSheet_(name, headers) {
   const sh = ensureSheet_(name, headers);
   const last = sh.getLastRow();
   if (last < 2) return [];
-  const tz = Session.getScriptTimeZone();
+  // O Sheets cria a data à meia-noite do fuso da planilha, que pode ser diferente do fuso do script.
+  const tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
   return sh.getRange(2, 1, last - 1, headers.length).getValues().map(r =>
     Object.fromEntries(headers.map((h, i) => [h,
       r[i] instanceof Date ? Utilities.formatDate(r[i], tz, 'yyyy-MM-dd') : r[i]])));

@@ -4,8 +4,7 @@
  *
  * Diferenças da planilha real:
  * - só texto 'AAAA-MM-DD' é convertido; o Sheets também converte números ("001" vira 1),
- *   outras datas ("01/02") e fórmulas ("=1+1");
- * - planilha e script usam o mesmo fuso; no Google são configurações separadas.
+ *   outras datas ("01/02") e fórmulas ("=1+1").
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -15,7 +14,6 @@ const { randomUUID } = require('node:crypto');
 const ARQUIVO = path.join(__dirname, '..', 'apps-script', 'Code.gs');
 const CODIGO = fs.readFileSync(ARQUIVO, 'utf8');
 const FUSO = 'America/Sao_Paulo';
-const DESLOCAMENTO = '-03:00'; // do FUSO acima; mude os dois juntos
 
 function formatarData(data, fuso, formato) {
   if (formato !== 'yyyy-MM-dd') throw new Error(`formato não simulado: ${formato}`);
@@ -24,19 +22,26 @@ function formatarData(data, fuso, formato) {
   }).format(data);
 }
 
-/** Como o Google Sheets, transforma texto 'AAAA-MM-DD' em data (meia-noite no fuso da planilha). */
-function valorDaCelula(valor) {
-  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
-  const data = new Date(`${valor}T00:00:00${DESLOCAMENTO}`);
-  const existe = !isNaN(data) && formatarData(data, FUSO, 'yyyy-MM-dd') === valor;
-  return existe ? data : valor;
+/** Deslocamento do fuso em relação a UTC naquela data, como '-03:00'. */
+function deslocamento(data, fuso) {
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: fuso, timeZoneName: 'longOffset' }).formatToParts(data);
+  return partes.find(p => p.type === 'timeZoneName').value.replace('GMT', '') || 'Z';
 }
 
-function criarAba(colunas = 26) {
+/** Como o Google Sheets, transforma texto 'AAAA-MM-DD' em data (meia-noite no fuso da planilha). */
+function valorDaCelula(valor, fuso) {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
+  const utc = new Date(`${valor}T00:00:00Z`);
+  if (isNaN(utc)) return valor;
+  const data = new Date(`${valor}T00:00:00${deslocamento(utc, fuso)}`);
+  return formatarData(data, fuso, 'yyyy-MM-dd') === valor ? data : valor;
+}
+
+function criarAba(fuso, colunas = 26) {
   const linhas = [];
   return {
     getLastRow: () => linhas.length,
-    appendRow(valores) { linhas.push(valores.map(valorDaCelula)); },
+    appendRow(valores) { linhas.push(valores.map(v => valorDaCelula(v, fuso))); },
     deleteRow(linha) { linhas.splice(linha - 1, 1); },
     setFrozenRows() {},
     getMaxColumns: () => colunas,
@@ -55,7 +60,7 @@ function criarAba(colunas = 26) {
         setValues(valores) {
           valores.forEach((valoresDaLinha, l) => {
             const destino = (linhas[linha - 1 + l] ??= []);
-            valoresDaLinha.forEach((v, c) => { destino[coluna - 1 + c] = valorDaCelula(v); });
+            valoresDaLinha.forEach((v, c) => { destino[coluna - 1 + c] = valorDaCelula(v, fuso); });
           });
           return this;
         },
@@ -65,23 +70,25 @@ function criarAba(colunas = 26) {
   };
 }
 
-function criarServicosGoogle(token, abasIniciais, colunas) {
+function criarServicosGoogle({ token, abas: abasIniciais, colunas, fusoPlanilha, fusoScript }) {
   const abas = new Map(Object.entries(abasIniciais).map(([nome, linhas]) => {
-    const aba = criarAba(colunas?.[nome]);
+    const aba = criarAba(fusoPlanilha, colunas?.[nome]);
     linhas.forEach(linha => aba.appendRow(linha));
     return [nome, aba];
   }));
   let travado = false;
   const planilha = {
+    getSpreadsheetTimeZone: () => fusoPlanilha,
     getSheetByName: nome => abas.get(nome) ?? null,
-    insertSheet(nome) { abas.set(nome, criarAba()); return abas.get(nome); },
+    insertSheet(nome) { abas.set(nome, criarAba(fusoPlanilha)); return abas.get(nome); },
   };
   return {
     SpreadsheetApp: { getActiveSpreadsheet: () => planilha, flush() {} },
     PropertiesService: {
       getScriptProperties: () => ({ getProperty: nome => (nome === 'API_TOKEN' ? token : null) }),
     },
-    Session: { getScriptTimeZone: () => FUSO },
+    // O Code.gs não usa; fica para os testes de fuso falharem se alguém voltar a usar o fuso do script.
+    Session: { getScriptTimeZone: () => fusoScript },
     Utilities: { getUuid: randomUUID, formatDate: formatarData },
     LockService: {
       getScriptLock: () => ({
@@ -102,10 +109,11 @@ function criarServicosGoogle(token, abasIniciais, colunas) {
  * `abas` é o conteúdo inicial, como { NomeDaAba: [cabeçalhos, ...linhas] }; sem ele, a planilha
  * começa vazia. Use só para dados que a API não gravaria, como os digitados direto na planilha.
  * `colunas` é a largura das abas iniciais ({ NomeDaAba: 8 }), para simular colunas vazias apagadas.
+ * `fusoPlanilha` e `fusoScript` são configurações separadas no Google e podem ser diferentes.
  * `celulas(aba)` lê a aba como o Usuário a vê, incluindo colunas que a API não conhece.
  */
-function criarApi({ token, abas = {}, colunas }) {
-  const servicos = criarServicosGoogle(token, abas, colunas);
+function criarApi({ token, abas = {}, colunas, fusoPlanilha = FUSO, fusoScript = FUSO }) {
+  const servicos = criarServicosGoogle({ token, abas, colunas, fusoPlanilha, fusoScript });
   const { doPost } = vm.compileFunction(`${CODIGO}\nreturn { doPost };`, Object.keys(servicos), {
     filename: ARQUIVO,
   })(...Object.values(servicos));

@@ -19,6 +19,7 @@ O vínculo entre Lançamento e Categoria é o `categoriaId`; o nome em `categori
 Para lançar direto na planilha, escreva o nome da categoria e deixe `categoriaId` vazio: a API
 completa na próxima chamada e cadastra a categoria se ela não existir. Para trocar a categoria à
 mão, mude o nome e apague o `categoriaId`. `arquivada` é VERDADEIRO ou FALSO.
+Lançamento com valor vazio ou data que não existe faz o resumo daquele mês mostrar um erro que o identifica.
 
 ### Atualizar uma planilha do formato antigo
 Faça uma cópia da planilha, cole o `Code.gs` atual e atualize a implantação. Na primeira chamada (ou
