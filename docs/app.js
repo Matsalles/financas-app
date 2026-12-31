@@ -25,15 +25,20 @@ async function api(action, payload = {}) {
 }
 
 const status = msg => ($('#status').textContent = msg || '');
+function mostrarErro(msg) {
+  status(msg);
+  $('#status').scrollIntoView({ block: 'nearest' }); // a lista pode estar rolada
+}
 
-async function carregar() {
+// avisoSeFalhar: o que já deu certo antes de recarregar, para a falha da lista não parecer falha da operação.
+async function carregar(avisoSeFalhar = '') {
   status('Carregando…');
   try {
     const itens = await api('list', { mes: $('#mes').value });
     itens.sort((a, b) => b.data.localeCompare(a.data));
     render(itens);
     status('');
-  } catch (e) { status(e.message); }
+  } catch (e) { mostrarErro(avisoSeFalhar + e.message); }
 }
 
 function render(itens) {
@@ -67,14 +72,21 @@ function botao(texto, titulo, onclick) {
 async function excluir(it) {
   if (!confirm(`Excluir "${it.descricao}" (${brl(it.valor)})?`)) return;
   status('Excluindo…');
-  try { await api('delete', { id: it.id }); carregar(); }
-  catch (err) { status(err.message); }
+  try { await api('delete', { id: it.id }); carregar('Lançamento excluído, mas a lista não foi atualizada. '); }
+  catch (err) { mostrarErro(err.message); }
 }
 
 const formEditar = $('#formEditar');
+let idEmEdicao;
 let salvando = false;
 
+function setSalvando(valor) {
+  salvando = valor;
+  for (const b of formEditar.querySelectorAll('button')) b.disabled = valor;
+}
+
 function abrirEdicao(it) {
+  idEmEdicao = it.id;
   for (const campo of formEditar.querySelectorAll('[name]')) campo.value = it[campo.name];
   $('#erroEditar').textContent = '';
   $('#editar').showModal();
@@ -83,12 +95,17 @@ function abrirEdicao(it) {
 formEditar.addEventListener('submit', async e => {
   e.preventDefault();
   if (salvando) return;
-  const item = Object.fromEntries(new FormData(formEditar));
-  salvando = $('#salvarEdicao').disabled = $('#cancelarEdicao').disabled = true;
+  const item = { ...Object.fromEntries(new FormData(formEditar)), id: idEmEdicao };
+  setSalvando(true);
   $('#erroEditar').textContent = '';
-  try { await api('update', { item }); $('#editar').close(); carregar(); }
-  catch (err) { $('#erroEditar').textContent = err.message; }
-  finally { salvando = $('#salvarEdicao').disabled = $('#cancelarEdicao').disabled = false; }
+  try {
+    await api('update', { item });
+    $('#editar').close();
+    carregar('Lançamento salvo, mas a lista não foi atualizada. ');
+  } catch (err) {
+    if ($('#editar').open) $('#erroEditar').textContent = err.message;
+    else mostrarErro(err.message);
+  } finally { setSalvando(false); }
 });
 $('#cancelarEdicao').onclick = () => $('#editar').close();
 $('#editar').addEventListener('cancel', e => { if (salvando) e.preventDefault(); });
@@ -119,7 +136,7 @@ $('#config').addEventListener('close', () => {
   localStorage.setItem('apiToken', $('#cfgToken').value.trim());
   carregar(); carregarCategorias();
 });
-$('#mes').onchange = carregar;
+$('#mes').onchange = () => carregar();
 
 function setHoje() { $('#novo [name=data]').value = new Date().toISOString().slice(0, 10); }
 $('#mes').value = new Date().toISOString().slice(0, 7);

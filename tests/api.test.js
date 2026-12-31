@@ -165,7 +165,7 @@ describe('excluir', () => {
     assert.deepEqual(descricoes(listar()), ['Mercado']);
   });
 
-  test('recusa id vazio, como o de uma linha criada à mão na planilha', () => {
+  test('recusa id vazio', () => {
     assert.deepEqual(chamar('delete', { id: '' }), { ok: false, error: 'id não encontrado' });
   });
 });

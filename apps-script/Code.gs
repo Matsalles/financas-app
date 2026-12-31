@@ -90,9 +90,8 @@ function readSheet_(name, headers) {
 }
 
 function findRow_(sh, id) {
-  if (!id) throw 'id não encontrado'; // linha criada à mão não tem id; '' acharia a primeira delas
   const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues();
-  const i = ids.findIndex(r => r[0] === id);
+  const i = id ? ids.findIndex(r => r[0] === id) : -1; // linha criada à mão não tem id; '' acharia a primeira
   if (i < 0) throw 'id não encontrado';
   return i + 2;
 }

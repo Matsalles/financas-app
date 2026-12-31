@@ -26,12 +26,11 @@
   <dialog id="editar" aria-labelledby="tituloEditar">
     <form id="formEditar">
       <h2 id="tituloEditar">Editar lançamento</h2>
-      <input name="id" type="hidden">
       <label>Data<input name="data" type="date" required></label>
       <label>Descrição<input name="descricao" required></label>
       <label>Categoria<input name="categoria" list="cats"></label>
       <label>Tipo<select name="tipo" required><option>despesa</option><option>receita</option></select></label>
-      <label>Valor<input name="valor" type="number" step="0.01" min="0" required></label>
+      <label>Valor<input name="valor" type="number" step="any" min="0" required></label>
       <label>Conta<input name="conta"></label>
       <p id="erroEditar" class="erro" role="alert"></p>
       <button id="salvarEdicao">Salvar</button>
