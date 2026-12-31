@@ -8,8 +8,13 @@
  */
 const SHEET_TX = 'Lancamentos';
 const SHEET_CAT = 'Categorias';
-const TX_HEADERS = ['id', 'data', 'descricao', 'categoria', 'tipo', 'valor', 'conta', 'criadoEm'];
-const CAT_HEADERS = ['nome', 'tipo', 'orcamentoMensal'];
+const TX_HEADERS = ['id', 'data', 'descricao', 'categoria', 'tipo', 'valor', 'conta', 'criadoEm', 'categoriaId'];
+const CAT_HEADERS = ['nome', 'tipo', 'orcamentoMensal', 'id', 'arquivada'];
+// Quantas colunas cada aba tinha no formato antigo, sem identificadores.
+const TX_COLUNAS_ANTIGAS = 8;
+const CAT_COLUNAS_ANTIGAS = 3;
+const TIPOS = ['receita', 'despesa'];
+const SEM_CATEGORIA = 'Sem categoria';
 
 function doGet() {
   return json_({ ok: true, msg: 'API ativa. Use POST.' });
@@ -21,29 +26,40 @@ function doPost(e) {
     const token = PropertiesService.getScriptProperties().getProperty('API_TOKEN');
     if (!token || req.token !== token) return json_({ ok: false, error: 'unauthorized' });
 
-    switch (req.action) {
-      case 'list':        return json_({ ok: true, data: listTx_(req.mes) });
-      case 'summary':     return json_({ ok: true, data: summary_(req.mes) });
-      case 'categories':  return json_({ ok: true, data: readSheet_(SHEET_CAT, CAT_HEADERS) });
-      case 'add':         return json_({ ok: true, data: withLock_(() => addTx_(req.item)) });
-      case 'update':      return json_({ ok: true, data: withLock_(() => updateTx_(req.item)) });
-      case 'delete':      return json_({ ok: true, data: withLock_(() => deleteTx_(req.id)) });
-      default:            return json_({ ok: false, error: 'acao desconhecida' });
-    }
+    // Uma trava só: a planilha é preparada (migrada, se preciso) e usada sem outra chamada no meio.
+    return json_({ ok: true, data: withLock_(() => { prepararPlanilha_(); return executar_(req); }) });
   } catch (err) {
     return json_({ ok: false, error: String(err) });
   }
 }
 
-/** Rode uma vez pelo editor para criar as abas e cabeçalhos. */
+function executar_(req) {
+  switch (req.action) {
+    case 'list':           return listTx_(req.mes);
+    case 'summary':        return summary_(req.mes);
+    case 'add':            return addTx_(req.item);
+    case 'update':         return updateTx_(req.item);
+    case 'delete':         return deleteTx_(req.id);
+    case 'categories':     return listCat_(req.incluirArquivadas);
+    case 'addCategory':    return addCat_(req.item);
+    case 'updateCategory': return updateCat_(req.item);
+    default:               throw 'acao desconhecida';
+  }
+}
+
+/** Rode uma vez pelo editor para criar as abas. Rodar de novo não apaga nada. */
 function setup() {
-  ensureSheet_(SHEET_TX, TX_HEADERS);
-  ensureSheet_(SHEET_CAT, CAT_HEADERS);
+  withLock_(prepararPlanilha_);
 }
 
 // ---------- operações ----------
 function listTx_(mes) { // mes opcional: 'AAAA-MM'
-  const rows = readSheet_(SHEET_TX, TX_HEADERS);
+  const cats = porId_(readCats_());
+  const rows = readSheet_(SHEET_TX, TX_HEADERS).map(r => {
+    const cat = cats.get(r.categoriaId);
+    if (cat) return { ...r, categoria: cat.nome };
+    return semCategoria_(r.categoria) ? { ...r, categoria: '', categoriaId: '' } : r;
+  });
   return mes ? rows.filter(r => String(r.data).slice(0, 7) === mes) : rows;
 }
 
@@ -51,7 +67,8 @@ function listTx_(mes) { // mes opcional: 'AAAA-MM'
 function summary_(mes) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes || '')) throw 'mês inválido (AAAA-MM)';
   const centavos = { receita: 0, despesa: 0 };
-  listTx_(mes).forEach(tx => {
+  const lancamentos = listTx_(mes);
+  lancamentos.forEach(tx => {
     // A planilha pode ser editada à mão: aponta o lançamento com tipo ou valor inválido.
     try { validate_(tx); } catch (err) { throw `lançamento "${tx.descricao}" (${tx.data}): ${err}`; }
     centavos[tx.tipo] += Math.round(tx.valor * 100);
@@ -60,13 +77,14 @@ function summary_(mes) {
     receitas: centavos.receita / 100,
     despesas: centavos.despesa / 100,
     resultado: (centavos.receita - centavos.despesa) / 100,
+    semCategoria: lancamentos.filter(tx => !tx.categoriaId).length,
   };
 }
 
 function addTx_(item) {
   validate_(item);
   const sh = ensureSheet_(SHEET_TX, TX_HEADERS);
-  const row = { ...item, id: Utilities.getUuid(), criadoEm: new Date().toISOString() };
+  const row = { ...item, ...categoriaDoItem_(item), id: Utilities.getUuid(), criadoEm: new Date().toISOString() };
   sh.appendRow(TX_HEADERS.map(h => row[h] ?? ''));
   return row;
 }
@@ -76,9 +94,10 @@ function updateTx_(item) {
   const sh = ensureSheet_(SHEET_TX, TX_HEADERS);
   const idx = findRow_(sh, item.id);
   const current = sh.getRange(idx, 1, 1, TX_HEADERS.length).getValues()[0];
-  const merged = TX_HEADERS.map((h, i) => (h in item && h !== 'criadoEm' ? item[h] : current[i]));
+  const novo = { ...item, ...categoriaDoItem_(item, current[TX_HEADERS.indexOf('categoriaId')]) };
+  const merged = TX_HEADERS.map((h, i) => (h in novo && h !== 'criadoEm' ? novo[h] : current[i]));
   sh.getRange(idx, 1, 1, TX_HEADERS.length).setValues([merged]);
-  return item;
+  return novo;
 }
 
 function deleteTx_(id) {
@@ -87,11 +106,150 @@ function deleteTx_(id) {
   return id;
 }
 
+// ---------- categorias ----------
+function listCat_(incluirArquivadas) {
+  return readCats_().filter(c => c.nome && (incluirArquivadas || !c.arquivada));
+}
+
+function addCat_(item) {
+  if (!item) throw 'item ausente';
+  if (!TIPOS.includes(item.tipo)) throw 'tipo deve ser receita ou despesa';
+  const nome = nomeLivre_(readCats_(), item.nome, item.tipo);
+  return gravarCategoriaNova_(nome, item.tipo);
+}
+
+/** Renomeia (nome) e/ou arquiva e reativa (arquivada). O tipo não muda. */
+function updateCat_(item) {
+  if (!item) throw 'item ausente';
+  const cats = readCats_();
+  const cat = cats.find(c => c.id === item.id);
+  if (!cat) throw 'categoria não encontrada';
+  if ('nome' in item) {
+    cat.nome = nomeLivre_(cats.filter(c => c !== cat), item.nome, cat.tipo);
+    gravarColuna_(SHEET_CAT, CAT_HEADERS, 'nome', cats.map(c => c.nome));
+    copiarNomeParaLancamentos_(cat);
+  }
+  if ('arquivada' in item) {
+    cat.arquivada = item.arquivada === true;
+    gravarColuna_(SHEET_CAT, CAT_HEADERS, 'arquivada', cats.map(c => c.arquivada));
+  }
+  return cat;
+}
+
+/** O vínculo é pelo id; o nome ao lado do Lançamento só facilita a leitura da planilha. */
+function copiarNomeParaLancamentos_(cat) {
+  const rows = readSheet_(SHEET_TX, TX_HEADERS);
+  if (!rows.some(r => r.categoriaId === cat.id)) return;
+  gravarColuna_(SHEET_TX, TX_HEADERS, 'categoria',
+    rows.map(r => (r.categoriaId === cat.id ? cat.nome : r.categoria)));
+}
+
+/**
+ * Categoria a gravar num Lançamento. `categoriaId` manda; sem ele, vale o nome em `categoria`;
+ * sem nenhum dos dois, fica a atual. Uma Categoria arquivada só é aceita se já era a do Lançamento.
+ */
+function categoriaDoItem_(item, idAtual = '') {
+  const cats = readCats_();
+  let cat;
+  if ('categoriaId' in item || !('categoria' in item)) {
+    const id = 'categoriaId' in item ? item.categoriaId : idAtual;
+    if (!id) return { categoria: '', categoriaId: '' };
+    cat = cats.find(c => c.id === id);
+    if (!cat) throw 'categoria não encontrada';
+    if (cat.tipo !== item.tipo) throw 'a categoria é de outro tipo';
+  } else {
+    if (semCategoria_(item.categoria)) return { categoria: '', categoriaId: '' };
+    cat = acharCategoria_(cats, item.categoria, item.tipo)
+      ?? gravarCategoriaNova_(String(item.categoria).trim(), item.tipo);
+  }
+  if (cat.arquivada && cat.id !== idAtual) throw 'categoria arquivada';
+  return { categoria: cat.nome, categoriaId: cat.id };
+}
+
+function gravarCategoriaNova_(nome, tipo) {
+  const cat = { nome, tipo, orcamentoMensal: '', id: Utilities.getUuid(), arquivada: false };
+  ensureSheet_(SHEET_CAT, CAT_HEADERS).appendRow(CAT_HEADERS.map(h => cat[h]));
+  return cat;
+}
+
+function nomeLivre_(outras, nome, tipo) {
+  const limpo = String(nome ?? '').trim();
+  if (!limpo) throw 'nome da categoria ausente';
+  if (semCategoria_(limpo)) throw `"${SEM_CATEGORIA}" é um nome reservado`;
+  if (acharCategoria_(outras, limpo, tipo)) throw 'já existe uma categoria com esse nome';
+  return limpo;
+}
+
+function readCats_() {
+  return readSheet_(SHEET_CAT, CAT_HEADERS).map(c =>
+    ({ ...c, nome: String(c.nome).trim(), tipo: chave_(c.tipo), arquivada: c.arquivada === true }));
+}
+
+const chave_ = texto => String(texto ?? '').trim().toLowerCase();
+const semCategoria_ = nome => ['', chave_(SEM_CATEGORIA)].includes(chave_(nome));
+const porId_ = cats => new Map(cats.filter(c => c.id).map(c => [c.id, c]));
+const acharCategoria_ = (cats, nome, tipo) =>
+  cats.find(c => chave_(c.nome) === chave_(nome) && c.tipo === tipo);
+
+// ---------- migração ----------
+/**
+ * Cria as abas que faltam e completa o que foi digitado sem identificador: uma planilha inteira
+ * no formato antigo ou uma linha nova escrita à mão. Só acrescenta; não apaga nem altera nomes.
+ */
+function prepararPlanilha_() {
+  ensureSheet_(SHEET_TX, TX_HEADERS);
+  ensureSheet_(SHEET_CAT, CAT_HEADERS);
+  acrescentarColunas_(SHEET_TX, TX_HEADERS, TX_COLUNAS_ANTIGAS);
+  acrescentarColunas_(SHEET_CAT, CAT_HEADERS, CAT_COLUNAS_ANTIGAS);
+
+  const cats = readCats_();
+  const rows = readSheet_(SHEET_TX, TX_HEADERS);
+  const ids = porId_(cats);
+  const pendentes = rows.filter(r =>
+    !semCategoria_(r.categoria) && !ids.has(r.categoriaId) && TIPOS.includes(chave_(r.tipo)));
+
+  // Categoria sem tipo válido assume o do primeiro Lançamento que a usa.
+  const semTipo = cats.filter(c => c.nome && !TIPOS.includes(c.tipo));
+  semTipo.forEach(c => {
+    const uso = pendentes.find(r => chave_(r.categoria) === chave_(c.nome));
+    if (uso && !acharCategoria_(cats, c.nome, chave_(uso.tipo))) c.tipo = chave_(uso.tipo);
+  });
+  if (semTipo.some(c => TIPOS.includes(c.tipo))) gravarColuna_(SHEET_CAT, CAT_HEADERS, 'tipo', cats.map(c => c.tipo));
+
+  // Id repetido vem de linha copiada à mão: a primeira fica com ele.
+  const semId = cats.filter((c, i) => c.nome && (!c.id || cats.findIndex(o => o.id === c.id) !== i));
+  semId.forEach(c => { c.id = Utilities.getUuid(); });
+  if (semId.length) gravarColuna_(SHEET_CAT, CAT_HEADERS, 'id', cats.map(c => c.id));
+
+  pendentes.forEach(r => {
+    const tipo = chave_(r.tipo);
+    let cat = acharCategoria_(cats, r.categoria, tipo);
+    if (!cat) cats.push(cat = gravarCategoriaNova_(String(r.categoria).trim(), tipo));
+    r.categoriaId = cat.id;
+  });
+  if (pendentes.length) gravarColuna_(SHEET_TX, TX_HEADERS, 'categoriaId', rows.map(r => r.categoriaId));
+}
+
+/** Insere as colunas novas logo após as antigas, empurrando as que o Usuário tiver criado ali. */
+function acrescentarColunas_(name, headers, antigas) {
+  const sh = ensureSheet_(name, headers);
+  const novas = headers.slice(antigas);
+  const temColuna = sh.getMaxColumns() > antigas; // colunas vazias podem ter sido apagadas
+  if (temColuna && chave_(sh.getRange(1, antigas + 1, 1, 1).getValues()[0][0]) === chave_(novas[0])) return;
+  sh.insertColumnsAfter(antigas, novas.length);
+  sh.getRange(1, antigas + 1, 1, novas.length).setValues([novas]).setFontWeight('bold');
+}
+
+function gravarColuna_(name, headers, coluna, valores) {
+  ensureSheet_(name, headers).getRange(2, headers.indexOf(coluna) + 1, valores.length, 1)
+    .setValues(valores.map(v => [v]));
+}
+
 // ---------- utilitários ----------
 function validate_(it) {
   if (!it) throw 'item ausente';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(it.data || '')) throw 'data inválida (AAAA-MM-DD)';
-  if (!['receita', 'despesa'].includes(it.tipo)) throw 'tipo deve ser receita ou despesa';
+  if (!TIPOS.includes(it.tipo)) throw 'tipo deve ser receita ou despesa';
   if (isNaN(Number(it.valor))) throw 'valor inválido';
   it.valor = Number(it.valor);
 }
@@ -127,7 +285,7 @@ function ensureSheet_(name, headers) {
 function withLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
-  try { return fn(); } finally { lock.releaseLock(); }
+  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); } // grava antes de soltar a trava
 }
 
 function json_(obj) {

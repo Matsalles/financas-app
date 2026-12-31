@@ -38,7 +38,7 @@ Movimentação de dinheiro entre duas **Contas** do mesmo **Usuário** (ex.: pag
 ### Planejamento
 
 **Categoria**:
-Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ter **Subcategorias**, em no máximo dois níveis.
+Classificação de um **Lançamento**. Cada categoria é de um único tipo: de **Receita** ou de **Despesa**. Pode ter **Subcategorias**, em no máximo dois níveis. Uma categoria arquivada deixa de ser oferecida para novos **Lançamentos**, mas continua no histórico e nos totais, e pode ser reativada.
 
 **Subcategoria**:
 **Categoria** que fica dentro de outra (ex.: Mercado dentro de Alimentação). Herda o tipo da categoria-mãe.
@@ -71,7 +71,7 @@ Comparação, por **Categoria** e mês, entre o **Orçamento** e a soma das **De
 ## Relationships
 
 - Um **Usuário** tem exatamente uma **Planilha**.
-- Um **Lançamento** pertence a exatamente uma **Categoria** e a uma **Conta**.
+- Um **Lançamento** pertence a uma **Conta** e a no máximo uma **Categoria**; sem nenhuma, aparece como "Sem categoria", que não é uma **Categoria** cadastrada.
 - Uma **Categoria** de **Despesa** tem no máximo um **Orçamento**.
 - O **Limite do mês** é um só por **Usuário** e não é a soma dos **Orçamentos**.
 - Uma **Subcategoria** tem exatamente uma categoria-mãe.
