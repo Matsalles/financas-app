@@ -33,18 +33,26 @@ function mostrarErro(msg) {
 // avisoSeFalhar: o que já deu certo antes de recarregar, para a falha da lista não parecer falha da operação.
 async function carregar(avisoSeFalhar = '') {
   status('Carregando…');
-  try {
-    const itens = await api('list', { mes: $('#mes').value });
-    itens.sort((a, b) => b.data.localeCompare(a.data));
-    render(itens);
-    status('');
-  } catch (e) { mostrarErro(avisoSeFalhar + e.message); }
+  const mes = ($('#mes').value ||= mesAtual()); // o campo pode ser limpo; o resumo exige um mês
+  const [lista, resumo] = await Promise.allSettled([api('list', { mes }), api('summary', { mes })]);
+  if (mes !== $('#mes').value) return; // trocou de mês enquanto carregava
+  if (lista.status === 'fulfilled') {
+    renderLista(lista.value.sort((a, b) => b.data.localeCompare(a.data)));
+  }
+  renderResumo(resumo.value);
+  const erro = lista.reason ?? resumo.reason;
+  if (erro) mostrarErro(avisoSeFalhar + erro.message); else status('');
 }
 
-function render(itens) {
-  let rec = 0, desp = 0;
+/** Sem resumo (a chamada falhou), mostra "–" em vez de totais desatualizados. */
+function renderResumo(resumo) {
+  $('#totReceita').textContent = resumo ? brl(resumo.receitas) : '–';
+  $('#totDespesa').textContent = resumo ? brl(resumo.despesas) : '–';
+  $('#totResultado').textContent = resumo ? brl(resumo.resultado) : '–';
+}
+
+function renderLista(itens) {
   $('#lista').replaceChildren(...itens.map(it => {
-    it.tipo === 'receita' ? (rec += +it.valor) : (desp += +it.valor);
     const tr = document.createElement('tr');
     tr.className = it.tipo;
     for (const v of [it.data, it.descricao, it.categoria, it.conta, brl(it.valor)]) {
@@ -58,9 +66,6 @@ function render(itens) {
     tr.append(td);
     return tr;
   }));
-  $('#totReceita').textContent = brl(rec);
-  $('#totDespesa').textContent = brl(desp);
-  $('#totSaldo').textContent = brl(rec - desp);
 }
 
 function botao(texto, titulo, onclick) {
@@ -72,7 +77,7 @@ function botao(texto, titulo, onclick) {
 async function excluir(it) {
   if (!confirm(`Excluir "${it.descricao}" (${brl(it.valor)})?`)) return;
   status('Excluindo…');
-  try { await api('delete', { id: it.id }); carregar('Lançamento excluído, mas a lista não foi atualizada. '); }
+  try { await api('delete', { id: it.id }); carregar('Lançamento excluído, mas a tela não foi toda atualizada. '); }
   catch (err) { mostrarErro(err.message); }
 }
 
@@ -101,7 +106,7 @@ formEditar.addEventListener('submit', async e => {
   try {
     await api('update', { item });
     $('#editar').close();
-    carregar('Lançamento salvo, mas a lista não foi atualizada. ');
+    carregar('Lançamento salvo, mas a tela não foi toda atualizada. ');
   } catch (err) {
     if ($('#editar').open) $('#erroEditar').textContent = err.message;
     else mostrarErro(err.message);
@@ -138,8 +143,9 @@ $('#config').addEventListener('close', () => {
 });
 $('#mes').onchange = () => carregar();
 
+function mesAtual() { return new Date().toISOString().slice(0, 7); }
 function setHoje() { $('#novo [name=data]').value = new Date().toISOString().slice(0, 10); }
-$('#mes').value = new Date().toISOString().slice(0, 7);
+$('#mes').value = mesAtual();
 setHoje();
 carregar();
 carregarCategorias();
