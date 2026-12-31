@@ -19,17 +19,15 @@ beforeEach(() => {
   chamar = (action, dados = {}) => enviar({ token: TOKEN, action, ...dados });
 });
 
-function adicionar(item) {
-  const resposta = chamar('add', { item });
+function chamarOk(action, dados) {
+  const resposta = chamar(action, dados);
   assert.equal(resposta.ok, true, resposta.error);
   return resposta.data;
 }
 
-function listar(mes) {
-  const resposta = chamar('list', { mes });
-  assert.equal(resposta.ok, true, resposta.error);
-  return resposta.data;
-}
+const adicionar = item => chamarOk('add', { item });
+const editar = item => chamarOk('update', { item });
+const listar = mes => chamarOk('list', { mes });
 
 const descricoes = lancamentos => lancamentos.map(l => l.descricao);
 
@@ -112,16 +110,17 @@ describe('editar', () => {
     const outro = adicionar(salario);
     const editado = { ...mercado, id: criado.id, data: '2026-04-02', descricao: 'Feira', valor: 80 };
 
-    const resposta = chamar('update', { item: { ...editado, criadoEm: 'adulterado' } });
+    const resposta = editar({ ...editado, criadoEm: 'adulterado' });
 
-    assert.equal(resposta.ok, true, resposta.error);
+    assert.equal(resposta.id, criado.id);
+    assert.equal(resposta.valor, 80);
     assert.deepEqual(listar(), [{ ...editado, criadoEm: criado.criadoEm }, outro]);
   });
 
   test('campo não enviado mantém o valor atual', () => {
     const { id } = adicionar(mercado);
     const { conta, ...semConta } = mercado;
-    assert.equal(chamar('update', { item: { ...semConta, id, valor: 99 } }).ok, true);
+    editar({ ...semConta, id, valor: 99 });
     const [lancamento] = listar();
     assert.equal(lancamento.conta, 'Banco');
     assert.equal(lancamento.valor, 99);

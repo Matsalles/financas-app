@@ -1,6 +1,11 @@
 /**
  * Carrega apps-script/Code.gs com os serviços do Google simulados em memória.
  * Só simula o que o script usa; ao usar um método novo no Code.gs, inclua-o aqui.
+ *
+ * Diferenças da planilha real:
+ * - só texto 'AAAA-MM-DD' é convertido; o Sheets também converte números ("001" vira 1),
+ *   outras datas ("01/02") e fórmulas ("=1+1");
+ * - planilha e script usam o mesmo fuso; no Google são configurações separadas.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,6 +15,7 @@ const { randomUUID } = require('node:crypto');
 const ARQUIVO = path.join(__dirname, '..', 'apps-script', 'Code.gs');
 const CODIGO = fs.readFileSync(ARQUIVO, 'utf8');
 const FUSO = 'America/Sao_Paulo';
+const DESLOCAMENTO = '-03:00'; // do FUSO acima; mude os dois juntos
 
 function formatarData(data, fuso, formato) {
   if (formato !== 'yyyy-MM-dd') throw new Error(`formato não simulado: ${formato}`);
@@ -21,7 +27,7 @@ function formatarData(data, fuso, formato) {
 /** Como o Google Sheets, transforma texto 'AAAA-MM-DD' em data (meia-noite no fuso da planilha). */
 function valorDaCelula(valor) {
   if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
-  const data = new Date(`${valor}T00:00:00-03:00`);
+  const data = new Date(`${valor}T00:00:00${DESLOCAMENTO}`);
   const existe = !isNaN(data) && formatarData(data, FUSO, 'yyyy-MM-dd') === valor;
   return existe ? data : valor;
 }
