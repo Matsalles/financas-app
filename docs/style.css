@@ -20,12 +20,19 @@ dialog label { display: grid; margin: .5rem 0; }
 .erro:empty { display: none; }
 #avisoSemCategoria { margin: 0 0 1rem; }
 .aviso { background: #f3f3f1; border-radius: 8px; padding: .6rem .75rem; }
-#categorias { width: min(30rem, 100%); box-sizing: border-box; }
-#categorias h3 { font-size: .85rem; color: #666; margin: 1.25rem 0 .25rem; }
-#categorias ul { list-style: none; margin: 0; padding: 0; }
-#categorias li, #categorias form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-#categorias li { flex-wrap: nowrap; padding: .4rem 0; }
-#categorias li span { overflow-wrap: anywhere; }
-#categorias li span, #categorias li form { flex: 1; min-width: 0; }
-#categorias form input { flex: 1; min-width: 7rem; }
-#fecharCategorias { margin-top: 1.25rem; }
+.cadastro { width: min(30rem, 100%); box-sizing: border-box; }
+.cadastro h3 { font-size: .85rem; color: #666; margin: 1.25rem 0 .25rem; }
+.cadastro ul { list-style: none; margin: 0; padding: 0; }
+.cadastro li, .cadastro form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.cadastro li { flex-wrap: nowrap; padding: .4rem 0; }
+.cadastro li span { overflow-wrap: anywhere; }
+.cadastro li span, .cadastro li form { flex: 1; min-width: 0; }
+.cadastro form input { flex: 1; min-width: 7rem; }
+.cadastro .fechar { margin-top: 1.25rem; }
+.cadastro li .saldo { flex: none; }
+#saldos { margin: 0 0 1rem; }
+#saldos h2 { font-size: .85rem; font-weight: normal; color: #666; margin: 0; }
+#listaSaldos { list-style: none; margin: 0; padding: 0; }
+#listaSaldos li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-bottom: 1px solid #eee; }
+#listaSaldos span { overflow-wrap: anywhere; min-width: 0; }
+#listaSaldos strong { white-space: nowrap; }
