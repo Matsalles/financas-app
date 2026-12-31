@@ -1,0 +1,92 @@
+/**
+ * Carrega apps-script/Code.gs com os serviços do Google simulados em memória.
+ * Só simula o que o script usa; ao usar um método novo no Code.gs, inclua-o aqui.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { randomUUID } = require('node:crypto');
+
+const ARQUIVO = path.join(__dirname, '..', 'apps-script', 'Code.gs');
+const CODIGO = fs.readFileSync(ARQUIVO, 'utf8');
+const FUSO = 'America/Sao_Paulo';
+
+function formatarData(data, fuso, formato) {
+  if (formato !== 'yyyy-MM-dd') throw new Error(`formato não simulado: ${formato}`);
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(data);
+}
+
+/** Como o Google Sheets, transforma texto 'AAAA-MM-DD' em data (meia-noite no fuso da planilha). */
+function valorDaCelula(valor) {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return valor;
+  const data = new Date(`${valor}T00:00:00-03:00`);
+  const existe = !isNaN(data) && formatarData(data, FUSO, 'yyyy-MM-dd') === valor;
+  return existe ? data : valor;
+}
+
+function criarAba() {
+  const linhas = [];
+  return {
+    getLastRow: () => linhas.length,
+    appendRow(valores) { linhas.push(valores.map(valorDaCelula)); },
+    deleteRow(linha) { linhas.splice(linha - 1, 1); },
+    setFrozenRows() {},
+    getRange(linha, coluna, qtdLinhas, qtdColunas) {
+      return {
+        getValues: () => Array.from({ length: qtdLinhas }, (_, l) =>
+          Array.from({ length: qtdColunas }, (_, c) => linhas[linha - 1 + l]?.[coluna - 1 + c] ?? '')),
+        setValues(valores) {
+          valores.forEach((valoresDaLinha, l) => {
+            const destino = (linhas[linha - 1 + l] ??= []);
+            valoresDaLinha.forEach((v, c) => { destino[coluna - 1 + c] = valorDaCelula(v); });
+          });
+          return this;
+        },
+        setFontWeight() { return this; },
+      };
+    },
+  };
+}
+
+function criarServicosGoogle(token) {
+  const abas = new Map();
+  let travado = false;
+  const planilha = {
+    getSheetByName: nome => abas.get(nome) ?? null,
+    insertSheet(nome) { abas.set(nome, criarAba()); return abas.get(nome); },
+  };
+  return {
+    SpreadsheetApp: { getActiveSpreadsheet: () => planilha },
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: nome => (nome === 'API_TOKEN' ? token : null) }),
+    },
+    Session: { getScriptTimeZone: () => FUSO },
+    Utilities: { getUuid: randomUUID, formatDate: formatarData },
+    LockService: {
+      getScriptLock: () => ({
+        waitLock() { if (travado) throw new Error('trava não liberada'); travado = true; },
+        releaseLock() { travado = false; },
+      }),
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: texto => ({ getContent: () => texto, setMimeType() { return this; } }),
+    },
+  };
+}
+
+/**
+ * Cria uma API com planilha vazia e devolve uma função que envia o corpo por doPost
+ * e devolve a resposta já lida. `token` é o API_TOKEN configurado no script.
+ */
+function criarApi({ token }) {
+  const servicos = criarServicosGoogle(token);
+  const { doPost } = vm.compileFunction(`${CODIGO}\nreturn { doPost };`, Object.keys(servicos), {
+    filename: ARQUIVO,
+  })(...Object.values(servicos));
+  return corpo => JSON.parse(doPost({ postData: { contents: JSON.stringify(corpo) } }).getContent());
+}
+
+module.exports = { criarApi };
